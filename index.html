@@ -286,7 +286,7 @@ body.ingame #c{cursor:none}
       <b>W A S D</b><span>Fly</span><b>MOUSE</b><span>Aim &middot; left click guns &middot; right click rockets</span><b>R</b><span>Reload</span><b>C</b><span>High / low altitude</span><b>SPACE</b><span>Land / take off</span><b>M</b><span>Music on/off</span>
     </div>
     <div style="margin:-4px 0 16px"><button class="btn ghost musicToggle" style="font-size:13px;padding:7px 14px"></button> <span class="muted" id="musicName2" style="font-size:12px"></span></div>
-    <div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn" id="btnResume">Resume</button><button class="btn ghost" id="btnRestart">Restart</button><button class="btn red" id="btnQuit">Abort mission</button></div>
+    <div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn" id="btnResume">Resume</button><button class="btn ghost" id="btnSens">Stick aim: Low</button><button class="btn ghost" id="btnRestart">Restart</button><button class="btn red" id="btnQuit">Abort mission</button></div>
   </div>
 </div>
 
@@ -6040,7 +6040,10 @@ Object.assign(BRIEF, {
    B low/high · X flares · Y turret mode/reload · D-pad weapons · Start pause · View map
    Menus: D-pad or left stick to move, A to choose, B to go back
    ===================================================================== */
-const PAD = { on: false, prev: [], lx: 0, ly: 0, wx: 0, wz: -32, minD: 12, maxD: 105, lockE: null, nav: 0, focus: null, assist: true };
+const PAD_SENS = { vlow: { n: 'Very low', v: 32 }, low: { n: 'Low', v: 48 }, med: { n: 'Medium', v: 70 }, high: { n: 'High', v: 100 } };
+const PAD = { on: false, prev: [], lx: 0, ly: 0, wx: 0, wz: -32, vx: 0, vz: 0, minD: 12, maxD: 105, lockE: null, nav: 0, focus: null, assist: true };
+{ const ks = ['vlow', 'low', 'med', 'high'], lab = () => $('btnSens').textContent = 'Stick aim: ' + PAD_SENS[save.padSens || 'low'].n; lab();
+  $('btnSens').onclick = () => { save.padSens = ks[(ks.indexOf(save.padSens || 'low') + 1) % ks.length]; writeSave(); AudioSys.click(); lab(); }; }
 function padKey(code) { const e = new KeyboardEvent('keydown', { code, bubbles: true }); dispatchEvent(e); setTimeout(() => dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true })), 30); }
 const dz = v => Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82;
 function padFocusables() { const scr = document.querySelector('.screen:not(.hidden)'); if (!scr) return []; return [...scr.querySelectorAll('button:not([disabled]), .camp:not(.locked), .mitem:not(.locked), .hcard:not(.locked), .arm:not(.locked):not(.unowned), .diff button, [data-back]')].filter(el => el.offsetParent !== null); }
@@ -6066,8 +6069,10 @@ function updatePad(dt) {
     // distance grows with how far you push it (gentle curve, so small corrections stay small). Released, it stays put.
     if (P.model) {
       const m = Math.min(1, Math.hypot(rx, ry)), maxD = PAD.maxD;
-      if (m > 0.06) { const c = Math.pow((m - 0.06) / 0.94, 1.35), dist = PAD.minD + c * (maxD - PAD.minD), tx = rx / m * dist, tz = ry / m * dist, k = 1 - Math.exp(-dt * 7);
-        PAD.wx += (tx - PAD.wx) * k; PAD.wz += (tz - PAD.wz) * k; }
+      // the stick MOVES the crosshair (like a slow mouse): speed rises with the square of the deflection, so fine corrections are easy
+      const sp = PAD_SENS[save.padSens || 'low'].v, c = m > 0.08 ? Math.pow((m - 0.08) / 0.92, 2.2) : 0, k = 1 - Math.exp(-dt * 9);
+      PAD.vx += ((m > 0.08 ? rx / m : 0) * c * sp - PAD.vx) * k; PAD.vz += ((m > 0.08 ? ry / m : 0) * c * sp - PAD.vz) * k;
+      PAD.wx += PAD.vx * dt; PAD.wz += PAD.vz * dt; const r = Math.hypot(PAD.wx, PAD.wz); if (r > maxD) { PAD.wx *= maxD / r; PAD.wz *= maxD / r; }
       let ax = P.x + PAD.wx, az = P.z + PAD.wz;
       // aim assist: a gentle, sticky pull toward an enemy right next to the crosshair (in world space, so it doesn't jitter)
       if (PAD.assist) { let best = null, bd = 6.5; const keep = PAD.lockE && PAD.lockE.alive && Math.hypot(PAD.lockE.x - ax, PAD.lockE.z - az) < 9 ? PAD.lockE : null;
