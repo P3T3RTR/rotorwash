@@ -3545,7 +3545,7 @@ function step(dt) {
   } else pip.style.display = 'none';
   $('crosshair').firstChild.style.filter = '';
   updatePlayer(dt); updateEntities(dt); updateProjectiles(dt); FX.update(dt); BUILDINGS.forEach(b => b.update(dt)); updateMission(dt); updateRadio(dt); updateHUD(dt);
-  const lx = clamp((INPUT.aim.x - P.x) * 0.42, -38, 38), lz = clamp((INPUT.aim.z - P.z) * 0.42, -38, 38);
+  const lk = PAD.on ? 0.5 : 0.42, lc = PAD.on ? 52 : 38, lx = clamp((INPUT.aim.x - P.x) * lk, -lc, lc), lz = clamp((INPUT.aim.z - P.z) * lk, -lc, lc);
   CAM.look.x = lerp(CAM.look.x, lx, Math.min(1, dt * 2.5)); CAM.look.z = lerp(CAM.look.z, lz, Math.min(1, dt * 2.5));
   updateCamera(P.x + CAM.look.x, P.z + CAM.look.z); CAM.shake *= Math.pow(0.015, dt);
   updateVegetationVisibility(P.z);
@@ -6040,7 +6040,7 @@ Object.assign(BRIEF, {
    B low/high · X flares · Y turret mode/reload · D-pad weapons · Start pause · View map
    Menus: D-pad or left stick to move, A to choose, B to go back
    ===================================================================== */
-const PAD = { on: false, prev: [], lx: 0, ly: 0, ox: 0, oy: -180, nav: 0, focus: null, assist: true };
+const PAD = { on: false, prev: [], lx: 0, ly: 0, wx: 0, wz: -32, minD: 12, maxD: 105, lockE: null, nav: 0, focus: null, assist: true };
 function padKey(code) { const e = new KeyboardEvent('keydown', { code, bubbles: true }); dispatchEvent(e); setTimeout(() => dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true })), 30); }
 const dz = v => Math.abs(v) < 0.18 ? 0 : (v - Math.sign(v) * 0.18) / 0.82;
 function padFocusables() { const scr = document.querySelector('.screen:not(.hidden)'); if (!scr) return []; return [...scr.querySelectorAll('button:not([disabled]), .camp:not(.locked), .mitem:not(.locked), .hcard:not(.locked), .arm:not(.locked):not(.unowned), .diff button, [data-back]')].filter(el => el.offsetParent !== null); }
@@ -6062,13 +6062,19 @@ function updatePad(dt) {
     // flying: screen-relative like WASD, analogue
     INPUT.padX = lx; INPUT.padY = -ly;
     // aiming: the right stick swings a cursor around your helicopter; with the stick released it stays where it was
-    if (P.model) { const v = new THREE.Vector3(P.x, P.y + 1, P.z).project(camera), hx = (v.x + 1) / 2 * innerWidth, hy = (1 - v.y) / 2 * innerHeight, R = Math.min(innerWidth, innerHeight) * 0.42;
-      const m = Math.hypot(rx, ry); if (m > 0.05) { const t = Math.min(1, dt * 10); PAD.ox += (rx / Math.max(1, m) * R * Math.min(1, m * 1.15) - PAD.ox) * t; PAD.oy += (ry / Math.max(1, m) * R * Math.min(1, m * 1.15) - PAD.oy) * t; }
-      else if (Math.hypot(lx, ly) > 0.3 && Math.hypot(PAD.ox, PAD.oy) < 40) { PAD.ox = lx * R * 0.6; PAD.oy = ly * R * 0.6; }
-      let mx = hx + PAD.ox, my = hy + PAD.oy;
-      // aim assist: pull gently toward the closest enemy near the cursor
-      if (PAD.assist) { let best = null, bd = 70; ENTS.forEach(e => { if (!e.alive || e.friendly || e.prop || e.untouchable) return; const s = new THREE.Vector3(e.x, e.y + (e.height || 2) * 0.5, e.z).project(camera); if (s.z > 1) return; const sx = (s.x + 1) / 2 * innerWidth, sy = (1 - s.y) / 2 * innerHeight, d = Math.hypot(sx - mx, sy - my); if (d < bd) { bd = d; best = [sx, sy]; } }); if (best) { mx += (best[0] - mx) * 0.55; my += (best[1] - my) * 0.55; } }
-      INPUT.mx = clamp(mx, 4, innerWidth - 4); INPUT.my = clamp(my, 4, innerHeight - 4); }
+    // aiming: the right stick points a crosshair in the world around your helicopter. Direction = stick direction,
+    // distance grows with how far you push it (gentle curve, so small corrections stay small). Released, it stays put.
+    if (P.model) {
+      const m = Math.min(1, Math.hypot(rx, ry)), maxD = PAD.maxD;
+      if (m > 0.06) { const c = Math.pow((m - 0.06) / 0.94, 1.35), dist = PAD.minD + c * (maxD - PAD.minD), tx = rx / m * dist, tz = ry / m * dist, k = 1 - Math.exp(-dt * 7);
+        PAD.wx += (tx - PAD.wx) * k; PAD.wz += (tz - PAD.wz) * k; }
+      let ax = P.x + PAD.wx, az = P.z + PAD.wz;
+      // aim assist: a gentle, sticky pull toward an enemy right next to the crosshair (in world space, so it doesn't jitter)
+      if (PAD.assist) { let best = null, bd = 6.5; const keep = PAD.lockE && PAD.lockE.alive && Math.hypot(PAD.lockE.x - ax, PAD.lockE.z - az) < 9 ? PAD.lockE : null;
+        if (keep) best = keep; else ENTS.forEach(e => { if (!e.alive || e.friendly || e.prop || e.untouchable) return; const d = Math.hypot(e.x - ax, e.z - az) - (e.radius || 1); if (d < bd) { bd = d; best = e; } });
+        PAD.lockE = best; if (best) { ax += (best.x - ax) * 0.45; az += (best.z - az) * 0.45; } }
+      const v = new THREE.Vector3(ax, surfH(ax, az) + 0.5, az).project(camera);
+      INPUT.mx = (v.x + 1) / 2 * innerWidth; INPUT.my = (1 - v.y) / 2 * innerHeight; }
     INPUT.down = B(7) || B(5) || INPUT.mouseL; INPUT.rdown = B(6) || B(4) || INPUT.mouseR;
     if (hit(0)) padKey('Space'); if (hit(1)) padKey('KeyC'); if (hit(2)) padKey('KeyF');
     if (hit(3)) padKey(P.def && P.def.id === 'ah1' ? 'KeyT' : 'KeyR');
