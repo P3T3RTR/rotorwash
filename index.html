@@ -1661,7 +1661,7 @@ function vegKey(x, z) { return Math.floor(x / 10) + ',' + Math.floor(z / 10); }
 function plantVegetation(L) {
   const geos = treeGeometries(), types = Object.keys(geos);
   const R = mulberry(4242), list = [];
-  const add = (x, z, type, s) => list.push({ x, z, type, s, rot: R() * TAU, alive: true });
+  const add = (x, z, type, s) => { if (L.burnt && polyDist(x, z, L.burnt) < (L.burntW || 30)) { if (R() < 0.35) return; type = 'dead'; } list.push({ x, z, type, s, rot: R() * TAU, alive: true }); };
   const step = 6.6;
   (L.belts || []).forEach(b => { for (let i = 0; i < b.length - 1; i++) { const [x0, z0] = b[i], [x1, z1] = b[i + 1], len = Math.hypot(x1 - x0, z1 - z0); for (let s = 0; s < len; s += 4.2) { const k = s / len; add(lerp(x0, x1, k) + (R() - 0.5) * 4, lerp(z0, z1, k) + (R() - 0.5) * 4, R() < 0.35 ? 'dead' : R() < 0.5 ? 'round' : 'broad', 0.85 + R() * 0.45); } } });
   for (let z = EXT.z0 + 10; z < EXT.z1 - 10; z += step) for (let x = EXT.x0 + 10; x < EXT.x1 - 10; x += step) {
@@ -1700,8 +1700,8 @@ function treesNear(x, z, r) {
   return out;
 }
 function knockTrees(x, z, r) {
-  treesNear(x, z, r).forEach(t => {
-    if (!t.alive) return; t.alive = false;
+  let cracked = false; treesNear(x, z, r).forEach(t => {
+    if (!t.alive) return; t.alive = false; if (!cracked) { cracked = true; AudioSys.splinter(); }
     const a = Math.atan2(t.x - x, t.z - z);
     if (t.type === 'bush' || t.type === 'banana') t.mesh.setMatrixAt(t.idx, mtx(t.x, t.y - 0.3, t.z, 0, t.rot, 0, t.s, t.s * 0.25, t.s));
     else t.mesh.setMatrixAt(t.idx, new THREE.Matrix4().makeTranslation(t.x, t.y + 0.3, t.z).multiply(new THREE.Matrix4().makeRotationY(a)).multiply(new THREE.Matrix4().makeRotationX(1.45)).multiply(new THREE.Matrix4().makeScale(t.s, t.s, t.s)));
@@ -1968,7 +1968,7 @@ class Building {
     return hit;
   }
   collapse() {
-    this.collapsed = true;
+    this.collapsed = true; AudioSys.rumble(0.6); AudioSys.splinter();
     this.panels.forEach(p => { if (p.alive) { p.alive = false; this.fall.push({ m: p.mesh, vy: 0, rx: rand(-1.5, 1.5), rz: rand(-1.5, 1.5), floorY: (this.gy || 0) + rand(0.1, 0.6) }); } });
     (this.opts.extra || []).forEach(m => this.fall.push({ m, vy: 0, rx: rand(-1, 1), rz: rand(-1, 1), floorY: (this.gy || 0) + 0.2 }));
     const c = this.bounds.getCenter(new THREE.Vector3()); FX.dust(c.x, (this.gy || 0) + 1, c.z, 4);
@@ -2100,7 +2100,7 @@ function updatePlayer(dt) {
   // altitude
   let altT = P.low ? ALT_LOW : ALT_HIGH;
   if (P.state === 'takeoff') { altT = P.low ? ALT_LOW : ALT_HIGH; if (P.alt > altT - 1) P.state = 'fly'; }
-  if (P.state === 'landing') { altT = 0; if (P.alt < 0.08) { P.alt = 0; P.state = 'landed'; P.stateT = 0; MISSION.onLanded && MISSION.onLanded(); } }
+  if (P.state === 'landing') { altT = 0; if (P.alt < 0.08) { P.alt = 0; P.state = 'landed'; P.stateT = 0; AudioSys.thud(); MISSION.onLanded && MISSION.onLanded(); } }
   if (P.state === 'landed') altT = 0;
   if (P.state === 'outro') altT = 2.55;
   const climb = P.state === 'outro' ? 0.8 : P.state === 'landing' ? 0.9 : P.state === 'takeoff' ? (P.rotorSpeed > 0.7 ? 1.1 : 0) : 1.6;
@@ -2193,12 +2193,12 @@ function updateWeapons(dt) {
     w.acc += dt * a.rate;
     while (w.acc >= 0) {
       w.acc -= 1; const n = fireWeapon(w, i);
-      if (a.kind === 'gun') { w.heat += a.heat; if (w.heat >= 1) { w.heat = 1; w.overheated = true; toast('OVERHEAT'); break; } }
-      else { w.ammo = Math.max(0, w.ammo - n); updatePodTips(); if (w.ammo <= 0) { w.reloadT = a.reload; break; } }
+      if (a.kind === 'gun') { w.heat += a.heat; if (w.heat >= 1) { w.heat = 1; w.overheated = true; toast('OVERHEAT'); AudioSys.hiss(); break; } }
+      else { w.ammo = Math.max(0, w.ammo - n); updatePodTips(); if (w.ammo <= 0) { w.reloadT = a.reload; AudioSys.clack(); break; } }
     }
   });
 }
-function manualReload() { const w = P.weapons[P.cur]; if (!w || w.arm.kind === 'gun' || w.reloadT > 0 || w.ammo === w.arm.mag) return; w.reloadT = w.arm.reload; updatePodTips(); }
+function manualReload() { const w = P.weapons[P.cur]; if (!w || w.arm.kind === 'gun' || w.reloadT > 0 || w.ammo === w.arm.mag) return; w.reloadT = w.arm.reload; AudioSys.clack(); updatePodTips(); }
 function fireWeapon(w, pair) {
   if (w.nose) { fireFrom(w, P.model.turret.localToWorld(P.model.turretMz ? P.model.turretMz.clone() : new THREE.Vector3(0.08, -0.05, -1.05)), 0, 0); return 1; }
   const mzs = podMuzzles(pair); let n = 0;
@@ -2221,7 +2221,7 @@ function fireFrom(w, mz, ox, oz) {
     const sp = a.spread; let vx = dx / L + gauss() * sp, vy = dy / L + gauss() * sp, vz = dz / L + gauss() * sp; const n = Math.hypot(vx, vy, vz); vx /= n; vy /= n; vz /= n;
     PROJ.push({ kind: 'bullet', own: 'p', x: mz.x, y: mz.y, z: mz.z, vx: vx * a.speed + P.vx, vy: vy * a.speed, vz: vz * a.speed + P.vz, life: a.range / a.speed * 1.6, dmg: a.dmg, radius: a.splash });
     FX.tracer(mz.x, mz.y, mz.z, vx * a.speed + P.vx, vy * a.speed, vz * a.speed + P.vz, 6.5, '#ffe08a', 0.32);
-    FX.muzzle(mz.x, mz.y, mz.z, 0.7); if (GAME.shots % 3 === 0) AudioSys.minigun(1);
+    FX.muzzle(mz.x, mz.y, mz.z, 0.7); if (GAME.shots % 3 === 0) AudioSys.minigun(1); if (GAME.shots % 14 === 0) AudioSys.tinkle();
   } else if (a.kind === 'grenade') {
     const range = Math.min(a.range, Math.hypot(dx, dz)); const T = Math.max(0.5, range / a.speed);
     const g = 20, vy = (dy + 0.5 * g * T * T) / T;
@@ -2273,6 +2273,7 @@ function updateProjectiles(dt) {
     const p = PROJ[i]; p.life -= dt;
     const ox = p.x, oy = p.y, oz = p.z;
     if (p.kind === 'missile' || p.kind === 'sam' || p.kind === 'atoll' || p.kind === 'irm' || p.kind === 'sagger' || p.follow) steerMissile(p, dt);
+    if (p.own === 'e') nearMiss(p);
     if (p.g) p.vy -= p.g * dt;
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     if (p.mesh) { p.mesh.position.set(p.x, p.y, p.z); p.mesh.lookAt(p.x + p.vx, p.y + p.vy, p.z + p.vz); p.mesh.rotateY(Math.PI); }
@@ -3046,6 +3047,7 @@ function updatePickups(dt) {
   }
 }
 function applyPickup(p) {
+  AudioSys.chime();
   AudioSys.buy();
   if (p.kind === 'armor') { const add = 130; P.hp = Math.min(P.maxHp, P.hp + add); toast('ARMOR +' + add); if (P.hp > P.maxHp * 0.45 && P.smoke) { P.smoke.dead = true; P.smoke = null; } if (P.hp > P.maxHp * 0.2 && P.fire) { P.fire.dead = true; P.fire = null; } }
   else if (p.kind === 'fuel') { P.fuel = Math.min(100, (P.fuel || 0) + 60); toast('FUEL +60%'); }
@@ -3515,7 +3517,7 @@ GAME.onKey = function (e) {
   if (GAME.state === 'paused' && (e.code === 'Escape' || e.code === 'KeyP')) { pauseGame(false); return; }
   if (GAME.state !== 'play') return;
   if (e.code === 'Escape' || e.code === 'KeyP') pauseGame(true);
-  if (e.code === 'KeyC' && (P.state === 'fly' || P.state === 'takeoff')) { P.low = !P.low; toast(P.low ? 'LOW — TREETOP FLIGHT' : 'HIGH'); }
+  if (e.code === 'KeyC' && (P.state === 'fly' || P.state === 'takeoff')) { P.low = !P.low; AudioSys.whoosh(); toast(P.low ? 'LOW — TREETOP FLIGHT' : 'HIGH'); }
   if (e.code === 'Space') MISSION.tryLand();
   if (e.code === 'KeyR') manualReload();
   if (e.code === 'KeyF') dropFlares();
@@ -3552,7 +3554,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   try { updatePad(dt); } catch (err) { }
-  try { updateScenery(dt); } catch (err) { }
+  try { updateScenery(dt); updateAmbience(dt); } catch (err) { }
   if (GAME.state === 'play') try { updateSetpieces(dt); } catch (err) { }
   if (GAME.state === 'play') { step(dt); renderer.render(scene, camera); }
   else if (GAME.state === 'paused' || GAME.state === 'result' || GAME.state === 'map') { FX.update(dt * (GAME.state === 'result' ? 1 : 0)); renderer.render(scene, camera); }
@@ -3787,7 +3789,7 @@ Object.assign(HELIS.ah6, { locked: false, build: buildAH6, prevZ: -1.4,
 ARMS.turret = { id: 'turret', name: 'M28 chin turret', short: 'TURRET', tier: 1, price: 0, hidden: true, kind: 'gun', rate: 22, dmg: 4, spread: 0.024, speed: 300, range: 95, heat: 0.017, cool: 0.36, classes: null };
 function dropFlares() {
   if (!P.flares || P.state === 'dead' || GAME.state !== 'play') return;
-  P.flares--; FX.flash(P.x, P.y, P.z, 1.4);
+  P.flares--; FX.flash(P.x, P.y, P.z, 1.4); AudioSys.pop();
   for (let i = 0; i < 14; i++) FX.spawn('fire', { x: P.x, y: P.y + 1, z: P.z, vx: rand(-7, 7), vy: rand(-3, 3), vz: rand(-7, 7), life: rand(1.2, 2), s0: 0.7, s1: 0.2, color: '#fff2b0', a0: 1 });
   let n = 0; PROJ.forEach(p => { if (p.own === 'e' && (p.kind === 'sam' || p.kind === 'atoll' || p.kind === 'irm') && !p.lost) { p.lost = true; n++; } });
   AudioSys.noise({ dur: 0.4, type: 'highpass', freq: 2200, gain: 0.3 });
@@ -4290,7 +4292,7 @@ function updateM4(dt) {
   if (st === 'search') { objective('Find Recon Team Python — look for their strobe north of the stream'); MISSION.target = { x: 40, z: -430 }; }
   else if (st === 'cover') { objective(`Cover Python's run to LZ Viper — ${live.length} / 5 alive`); MISSION.target = { x: tp.x, z: tp.z }; }
   else if (st === 'lz') { const g = MISSION.lzGuns.filter(e => e.alive); objective(g.length ? `Silence the ${g.length} guns at LZ Viper` : 'LZ cold — land in the yellow circle'); MISSION.target = LZV; setMarkers(g); }
-  else if (st === 'board') objective('Hold the LZ while the team boards');
+  else if (st === 'board') objective(live.some(m => m.wait) ? 'VC charging from the east — hold the LZ until the air strike!' : 'Hold the LZ while the team boards');
   else if (st === 'exfil') { objective('Fly Python home — land at FOB Kilo'); MISSION.target = FOBK; }
   bossBar('RT PYTHON · ' + live.length + ' / 5', live.length / 5 * (1 - MISSION.press * 0.2));
   landPrompt(can => (st === 'lz' && Math.hypot(P.x - LZV.x, P.z - LZV.z) < LZV.r) ? (MISSION.lzGuns.some(e => e.alive) ? 'LZ too hot — silence the guns first' : can ? 'Press SPACE to land and pick up the team' : 'Slow down to land') : null);
@@ -6257,6 +6259,7 @@ function addScenery(L) {
     for (let i = 0; i < 2; i++) flock(6, '#3a342c', 30);
   } else if (L.sea) { for (let i = 0; i < 3; i++) flock(8, '#e8e8e2', 22); }
   else if (viet) { mist(14); for (let i = 0; i < 4; i++) flock(8, '#efefe6', 24); }
+  if (L.burnt) { const R2 = mulberry(9); for (let i = 0; i < 12; i++) { const k = Math.floor(R2() * (L.burnt.length - 1)), a = L.burnt[k], b = L.burnt[k + 1], t = R2(), x = lerp(a[0], b[0], t) + (R2() - 0.5) * 40, z = lerp(a[1], b[1], t) + (R2() - 0.5) * 30; const y = groundH(x, z); FX.emitter(() => new THREE.Vector3(x + rand(-1, 1), y + 0.6, z + rand(-1, 1)), 3, 0.9, false, '#3a3632'); if (i % 3 === 0) FX.emitter(() => new THREE.Vector3(x, y + 0.3, z), 4, 0.35, true); } }
   // glittering water
   const w = TERRAIN_OBJ.water; if (w) { const t = texCached('sparkle', () => canvasTex(256, 256, (g) => { for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.6})`; const x = Math.random() * 256, y = Math.random() * 256; g.fillRect(x, y, 1 + Math.random() * 3, 1); } }));
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(60, 140); const m = new THREE.Mesh(w.geometry, new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: L.sea ? 0.5 : 0.32, depthWrite: false, blending: THREE.AdditiveBlending })); m.rotation.copy(w.rotation); m.position.copy(w.position); m.position.y += 0.04; m.renderOrder = 2; scene.add(m); SPARKLE = t; }
@@ -6306,15 +6309,15 @@ function flyby(model, cx, cz, ang, alt, sp, events, opts) {
 function bombRun(x0, z0, x1, z1, n, dmg, r) { // drops a stick of bombs along a line (carpet bombing / napalm)
   for (let i = 0; i < n; i++) later(i * 0.12, () => { const t = i / (n - 1), x = lerp(x0, x1, t) + rand(-6, 6), z = lerp(z0, z1, t) + rand(-6, 6); later(0.6, () => { if (!MISSION.done || true) { FX.explosion(x, surfH(x, z) + 1.5, z, r / 2.2); strike(x, z, r, dmg); knockTrees(x, z, r); if (i % 3 === 0) { CAM.shake = Math.max(CAM.shake, 0.7); AudioSys.boom(0.8, 0.6); } } }); });
 }
-function napalmLine(x0, z0, x1, z1) { const n = 10; for (let i = 0; i < n; i++) later(0.5 + i * 0.07, () => { const t = i / (n - 1), x = lerp(x0, x1, t), z = lerp(z0, z1, t), y = surfH(x, z);
+function napalmLine(x0, z0, x1, z1) { later(0.4, () => { AudioSys.whoosh(2); AudioSys.rumble(0.8); }); const n = 10; for (let i = 0; i < n; i++) later(0.5 + i * 0.07, () => { const t = i / (n - 1), x = lerp(x0, x1, t), z = lerp(z0, z1, t), y = surfH(x, z);
   for (let k = 0; k < 6; k++) FX.spawn('fire', { x: x + rand(-3, 3), y: y + rand(0.5, 3), z: z + rand(-3, 3), vy: rand(2, 6), life: rand(0.8, 1.6), s0: rand(2, 4), s1: rand(4, 7), color: '#ff8a2a', a0: 1 });
   FX.spawn('smoke', { x, y: y + 4, z, vy: 3, life: 4, s0: 4, s1: 10, color: '#1b1714', a0: 0.7 }); strike(x, z, 8, 160); knockTrees(x, z, 6); if (i % 3 === 0) AudioSys.boom(0.6, 0.4); }); }
 function cruiseMissile(x0, z0, x1, z1, onHit) { const m = buildCruise(); const ang = Math.atan2(x1 - x0, z1 - z0), L = Math.hypot(x1 - x0, z1 - z0); m.rotation.y = ang + Math.PI; flyby(m, (x0 + x1) / 2, (z0 + z1) / 2, ang, 16, 85, [{ at: L / 2, fn: () => { scene.remove(m); bigBoom(x1, z1, 4); if (onHit) onHit(); } }], { trail: '#e8e6e0' }); const j = SETP.jets[SETP.jets.length - 1]; j.x = x0; j.z = z0; }
-function rocketArtillery(fromX, fromZ, targets) { // MLRS / HIMARS: rockets climb from the horizon and fall on the targets
+function rocketArtillery(fromX, fromZ, targets) { later(0.8, () => AudioSys.whistle()); // MLRS / HIMARS: rockets climb from the horizon and fall on the targets
   targets.forEach(([tx, tz], i) => later(i * 0.25, () => { const y0 = surfH(fromX, fromZ) + 2, p = { x: fromX + rand(-20, 20), y: y0, z: fromZ, t: 0, tx, tz, T: 3.2 }; const m = new THREE.Group(); cy(m, 0.2, 0.2, 2.4, '#ccc9be', 0, 0, 0, Math.PI / 2, 0, 0, 6); scene.add(m); SETP.fx.push({ rocket: p, m }); AudioSys.missile(0.5); })); }
 function aaaSky(dur, cx, cz, spread) { SETP.fx.push({ aaa: true, t: 0, life: dur, cx, cz, spread: spread || 300 }); }
 function gunship(cx, cz, dur, zone) { const m = buildB52(); m.scale.setScalar(0.55); recolor(m, { '#4a4f48': '#3d423c' }); scene.add(m); SETP.fx.push({ ship: true, m, cx, cz, t: 0, life: dur, a: 0, zone }); radio('SPOOKY', 'Spooky 4-1 on station. Keep your heads down — we\'re lighting them up.', 5); }
-function battleshipSalvo(tx, tz, n, onHit) { for (let i = 0; i < n; i++) later(i * 0.45, () => { const x = tx + rand(-25, 25), z = tz + rand(-25, 25); const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 0.35, 4, 28), new THREE.MeshBasicMaterial({ color: 0xffb030, transparent: true, opacity: 0.8 })); ring.rotation.x = -Math.PI / 2; ring.position.set(x, surfH(x, z) + 0.5, z); scene.add(ring);
+function battleshipSalvo(tx, tz, n, onHit) { AudioSys.distant(); later(1, () => AudioSys.whistle()); for (let i = 0; i < n; i++) later(i * 0.45, () => { const x = tx + rand(-25, 25), z = tz + rand(-25, 25); const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 0.35, 4, 28), new THREE.MeshBasicMaterial({ color: 0xffb030, transparent: true, opacity: 0.8 })); ring.rotation.x = -Math.PI / 2; ring.position.set(x, surfH(x, z) + 0.5, z); scene.add(ring);
   AudioSys.boom(0.3, 0.2); later(2.2, () => { scene.remove(ring); FX.explosion(x, surfH(x, z) + 3, z, 5); for (let k = 0; k < 16; k++) FX.spawn('smoke', { x: x + rand(-3, 3), y: WATER + 0.5, z: z + rand(-3, 3), vy: rand(12, 24), vx: rand(-3, 3), vz: rand(-3, 3), drag: 1.2, life: 2.5, s0: 1.5, s1: 5, color: '#eef4f2', a0: 0.8 }); shockwave(x, z, 30); if (onHit) onHit(x, z); }); }); }
 function updateSetpieces(dt) {
   for (let i = SETP.jets.length - 1; i >= 0; i--) { const j = SETP.jets[i]; j.x += j.dx * j.sp * dt; j.z += j.dz * j.sp * dt; j.g.position.set(j.x, j.y, j.z); if (!j.g.userData.noRot) j.g.rotation.y = Math.atan2(j.dx, j.dz) + Math.PI;
@@ -6353,7 +6356,101 @@ const SETPIECES = {
   u5: (T) => { if (!T.prep) { T.prep = true; later(18, () => { radio('HQ', 'Preparatory fire on the first trench line — HIMARS, now!', 4); rocketArtillery(0, 800, [[-200, -120], [-90, -118], [30, -122], [150, -124], [260, -120], [-150, -200], [80, -204]]); }); } },
   u6: (T) => { const down = MISSION.depot ? MISSION.depot.filter(B => B.collapsed).length : 0; if (down > (T.d || 0)) { T.d = down; const B = MISSION.depot.find(B => B.collapsed && !B.boomed); if (B) { B.boomed = true; const c = B.bounds.getCenter(new THREE.Vector3()); bigBoom(c.x, c.z, 6 + down); if (down >= 4) { later(1, () => { for (let i = 0; i < 10; i++) later(i * 0.3, () => bigBoom(110 + rand(-60, 60), -470 + rand(-40, 40), 5)); radio('COPILOT', 'The whole depot is going up!', 3); }); } } } },
 };
-Object.entries(SETPIECES).forEach(([id, fn]) => { const D = MDEFS[id]; if (!D || !D.update) return; const u0 = D.update, s0 = D.start; D.start = cp => { s0(cp); MISSION.sp = {}; }; D.update = dt => { u0(dt); if (!MISSION.sp) MISSION.sp = {}; try { fn(MISSION.sp); } catch (err) { console.error('setpiece ' + id + ': ' + err.message); } }; });
+/* =====================================================================
+   SOUND PACK: landings, reloads, near misses, incoming shells, debris, ambience per campaign
+   ===================================================================== */
+Object.assign(AudioSys, {
+  thud() { this.noise({ dur: 0.25, type: 'lowpass', freq: 260, gain: 0.5 }); this.tone({ freq: 90, freqEnd: 45, dur: 0.2, gain: 0.3 }); },
+  clack() { this.noise({ dur: 0.05, type: 'bandpass', freq: 3200, q: 3, gain: 0.2 }); this.noise({ dur: 0.06, type: 'bandpass', freq: 1400, q: 3, gain: 0.18, when: this.t() + 0.12 }); },
+  hiss() { this.noise({ dur: 0.7, type: 'highpass', freq: 3000, gain: 0.12, attack: 0.05 }); },
+  whoosh(v = 1) { this.noise({ dur: 0.6, type: 'bandpass', freq: 400, freqEnd: 1400, q: 0.8, gain: 0.18 * v, attack: 0.15 }); },
+  crack() { this.noise({ dur: 0.04, type: 'highpass', freq: 2500, gain: 0.22 }); this.tone({ type: 'square', freq: 2400, freqEnd: 900, dur: 0.03, gain: 0.04, lp: 5000 }); },
+  splinter() { this.noise({ dur: 0.18, type: 'bandpass', freq: 1800, freqEnd: 600, q: 2, gain: 0.14 }); },
+  whistle() { this.tone({ freq: 1700, freqEnd: 500, dur: 1.7, gain: 0.06, attack: 0.3 }); },
+  rumble(v = 1) { this.noise({ dur: 2.2, type: 'lowpass', freq: 180, gain: 0.45 * v, attack: 0.1 }); },
+  chime() { this.tone({ freq: 880, dur: 0.12, gain: 0.12 }); this.tone({ freq: 1320, dur: 0.2, gain: 0.1, when: this.t() + 0.09 }); },
+  pop() { this.noise({ dur: 0.09, type: 'bandpass', freq: 1100, q: 1.5, gain: 0.3 }); this.noise({ dur: 0.4, type: 'highpass', freq: 2000, gain: 0.08, when: this.t() + 0.05 }); },
+  tinkle() { for (let i = 0; i < 3; i++) this.tone({ type: 'triangle', freq: 3800 + Math.random() * 1500, dur: 0.05, gain: 0.025, when: this.t() + 0.18 + i * 0.07 }); },
+  alarm() { for (let i = 0; i < 3; i++) this.tone({ type: 'square', freq: i % 2 ? 900 : 1300, dur: 0.12, gain: 0.06, lp: 3000, when: this.t() + i * 0.14 }); },
+  chirp() { const f = 2600 + Math.random() * 1600; for (let i = 0; i < 2 + (Math.random() * 3 | 0); i++) this.tone({ freq: f, freqEnd: f * 1.25, dur: 0.07, gain: 0.025, when: this.t() + i * 0.11 }); },
+  cricket() { for (let i = 0; i < 6; i++) this.tone({ type: 'square', freq: 4400, dur: 0.018, gain: 0.012, lp: 6000, when: this.t() + i * 0.045 }); },
+  gust() { this.noise({ dur: 2.5, type: 'bandpass', freq: 500, freqEnd: 260, q: 0.5, gain: 0.07, attack: 0.9 }); },
+  distant() { this.noise({ dur: 1.4, type: 'lowpass', freq: 120, freqEnd: 60, gain: 0.3, attack: 0.03 }); },
+  gull() { this.tone({ type: 'triangle', freq: 1500, freqEnd: 900, dur: 0.35, gain: 0.03 }); },
+  crow() { this.noise({ dur: 0.22, type: 'bandpass', freq: 900, q: 4, gain: 0.06 }); },
+});
+const AMB = { t: 3 };
+function updateAmbience(dt) {
+  if (GAME.state !== 'play' || !AudioSys.ctx) return; AMB.t -= dt; if (AMB.t > 0) return; AMB.t = rand(1.2, 3.5);
+  const L = LEVEL || {}, D = MDEFS[MID] || {};
+  if (L.sea) { if (Math.random() < 0.4) AudioSys.gull(); else AudioSys.gust(); }
+  else if (L.desert) { AudioSys.gust(); if (Math.random() < 0.15) AudioSys.distant(); }
+  else if (L.ukraine) { if (Math.random() < 0.45) AudioSys.distant(); else if (Math.random() < 0.5) AudioSys.crow(); else AudioSys.gust(); }
+  else if (D.night) { AudioSys.cricket(); if (Math.random() < 0.3) later(0.4, () => AudioSys.cricket()); }
+  else { AudioSys.chirp(); if (Math.random() < 0.2) AudioSys.distant(); }
+}
+// near misses: enemy rounds that pass close to you crack overhead
+let NEAR_T = 0;
+function nearMiss(p) { if (p.own !== 'e' || p.kind === 'sam' || GAME.time < NEAR_T) return; if (Math.abs(p.x - P.x) < 5 && Math.abs(p.z - P.z) < 5 && Math.abs(p.y - P.y - 1.5) < 4) { NEAR_T = GAME.time + 0.12; AudioSys.crack(); } }
+
+/* =====================================================================
+   DARK HORSE (Vietnam 4): MiG patrols with search beams on the way in, a VC charge from the east at the LZ
+   stopped by napalm, and a burned forest between the team and the LZ
+   ===================================================================== */
+function buildPatrolMiG() { const m = buildMiG21(); m.group.scale.setScalar(1.2);
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(24, 48, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }));
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: 0xffe9a0, transparent: true, opacity: 0.22, depthWrite: false, depthTest: false })); disc.rotation.x = -Math.PI / 2; disc.renderOrder = 5;
+  const lamp = new THREE.SpotLight(0xfff0c8, 3.2, 120, 0.42, 0.5, 1); scene.add(beam); scene.add(disc); scene.add(lamp); scene.add(lamp.target); scene.add(m.group);
+  return { g: m.group, beam, disc, lamp }; }
+function startMigPatrol() {
+  const routes = [{ cx: 40, cz: -60, rx: 120, rz: 260, sp: 0.2, a: 0 }, { cx: -40, cz: 180, rx: 150, rz: 210, sp: -0.17, a: 2.4 }];
+  MISSION.patrol = routes.map(r => Object.assign(buildPatrolMiG(), r, { seen: 0, cd: 0, alt: 46 }));
+  later(14, () => radio('CROWN', 'Mustang, Crown — two MiG-21s are patrolling the valley tonight with searchlights. If one of those beams catches you he will put a missile in you. Stay out of the light circles!', 8, true));
+}
+function endMigPatrol() { const bw = document.getElementById('beamwarn'); if (bw) bw.style.display = 'none'; (MISSION.patrol || []).forEach(p => { p.leaving = true; }); if (MISSION.patrol) radio('COPILOT', 'The MiGs are heading home — low on fuel. We are clear of them.', 4); }
+function updateMigPatrol(dt) {
+  const PT = MISSION.patrol; if (!PT) return;
+  for (let i = PT.length - 1; i >= 0; i--) { const p = PT[i];
+    if (p.leaving) { p.g.position.z -= dt * 160; p.g.position.y += dt * 8; p.g.rotation.set(0, 0, 0); [p.beam, p.disc].forEach(o => o.visible = false); p.lamp.intensity = 0; if (p.g.position.z < -900) { [p.g, p.beam, p.disc, p.lamp, p.lamp.target].forEach(o => scene.remove(o)); PT.splice(i, 1); } continue; }
+    p.a += p.sp * dt; const x = p.cx + Math.sin(p.a) * p.rx, z = p.cz + Math.cos(p.a) * p.rz, nx = p.cx + Math.sin(p.a + p.sp * 0.1) * p.rx, nz = p.cz + Math.cos(p.a + p.sp * 0.1) * p.rz;
+    const hx = nx - x, hz = nz - z, hl = Math.hypot(hx, hz) || 1, y = groundH(x, z) + p.alt; p.g.position.set(x, y, z); p.g.rotation.set(0, Math.atan2(hx, hz) + Math.PI, Math.sign(p.sp) * 0.35);
+    const fx = x + hx / hl * 36, fz = z + hz / hl * 36, gy = surfH(fx, fz), r = 22;
+    p.disc.position.set(fx, gy + 0.35, fz); p.disc.scale.setScalar(r); p.beam.position.set((x + fx) / 2, (y + gy) / 2, (z + fz) / 2); p.beam.lookAt(fx, gy, fz); p.beam.rotateX(-Math.PI / 2); p.beam.scale.set(1, Math.hypot(fx - x, gy - y, fz - z) / 48, 1);
+    p.lamp.position.set(x, y - 1, z); p.lamp.target.position.set(fx, gy, fz);
+    if (Math.random() < dt * 0.6 && Math.hypot(P.x - x, P.z - z) < 260) AudioSys.jet(0.25);
+    // caught in the light?
+    const inside = Math.hypot(P.x - fx, P.z - fz) < r * (P.low ? 0.8 : 1.15) && P.state !== 'dead' && P.state !== 'landed';
+    p.seen = clamp(p.seen + (inside ? dt / 1.1 : -dt / 2), 0, 1); p.cd -= dt;
+    p.disc.material.color.setHex(p.seen > 0.05 ? 0xff5030 : 0xffe9a0); p.disc.material.opacity = 0.22 + p.seen * 0.3;
+    if (inside && Math.floor(GAME.time * 6) !== Math.floor((GAME.time - dt) * 6)) AudioSys.lockBeep(p.seen > 0.5);
+    if (p.seen > 0.12 && !MISSION.flags.beamWarn) { MISSION.flags.beamWarn = true; toast('SEARCHLIGHT ON YOU — GET OUT OF THE BEAM!'); }
+    if (p.seen >= 1 && p.cd <= 0) { p.cd = 6; p.seen = 0.4; AudioSys.alarm(); toast('SPOTTED! MIG MISSILE — BREAK HARD!'); radio('COPILOT', 'He saw us! Missile in the air — break, break!', 3);
+      const dx = P.x - x, dz = P.z - z, l = Math.hypot(dx, dz) || 1; PROJ.push({ kind: 'irm', own: 'e', x, y: y - 1.5, z, vx: dx / l * 60, vy: -8, vz: dz / l * 60, spd: 60, max: 105, acc: 50, turn: 1.9, life: 6, dmg: 75, radius: 5, prox: 4, mesh: projMesh('missile'), trail: 0.02, trailSize: 0.45, trailLife: 1.2, trailCol: '#eeeeea' }); AudioSys.missile(0.9); }
+  }
+  let bw = document.getElementById('beamwarn'); if (!bw) { bw = document.createElement('div'); bw.id = 'beamwarn'; bw.style.cssText = 'position:fixed;left:50%;top:22%;transform:translateX(-50%);color:#ffb060;font:700 18px monospace;letter-spacing:2px;text-shadow:0 0 8px #000;pointer-events:none;z-index:30;text-align:center'; document.body.appendChild(bw); }
+  const caught = PT.some(p => !p.leaving && p.seen > 0.05) && MISSION.stage === 'search'; bw.style.display = caught ? 'block' : 'none'; if (caught) bw.innerHTML = 'SEARCHLIGHT — ' + Math.round(Math.max(...PT.map(p => p.seen)) * 100) + '%<br><small style="font-size:12px">A MiG\'s beam is on you: fly out of the light circle</small>';
+}
+function vcChargeEast() {
+  // the team goes to ground beside the LZ and fights until the strike lands; only then do they run for the Huey
+  teamAlive().forEach(m => { if (!m.boarded) { m.wait = m.runTo; m.runTo = null; } }); MISSION.holdGround = 'TEAM PINNED DOWN — HOLD THE LZ'; objective('VC charging from the east — hold the LZ!');
+  later(22, () => { if (teamAlive().some(m => m.wait)) { ENTS.forEach(e => { if (e.zone === 'charge' && e.alive) e.takeDamage(9999, 'explosion'); }); teamAlive().forEach(m => { if (m.wait) { m.runTo = m.wait; m.wait = null; } }); MISSION.holdGround = 'TEAM BOARDING — HOLD ON THE GROUND'; } });
+  ZONE = 'charge'; const n = 16; for (let i = 0; i < n; i++) { const e = spawnA(i % 5 === 0 ? 'rpg' : 'nva', LZV.x + 125 + rand(0, 40), LZV.z + rand(-45, 45)); e.home = [LZV.x + rand(8, 18), LZV.z + rand(-10, 10)]; e.run = true; e.moveT = 0; e.spotted = true; } ZONE = null;
+  radio('PYTHON', 'MOVEMENT EAST! Dozens of them coming out of the treeline on our right — they are charging the LZ!', 5); AudioSys.alarm();
+  later(5, () => { if (MISSION.done) return; radio('PHANTOM', 'Python, Phantom 1-1. Keep your heads down — napalm on the east treeline in five!', 4);
+    flyby(buildJetFriendly('#6e7a62'), LZV.x + 68, LZV.z, Math.PI, 26, 130, [{ at: -40, fn: () => { napalmLine(LZV.x + 52, LZV.z - 70, LZV.x + 52, LZV.z + 70); napalmLine(LZV.x + 85, LZV.z - 60, LZV.x + 85, LZV.z + 60);
+      later(1.6, () => { ENTS.forEach(e => { if (e.zone === 'charge' && e.alive) e.takeDamage(9999, 'explosion'); }); AudioSys.rumble(1); radio('PYTHON', 'WOW! That did it — the whole treeline is burning! Thanks, Phantom! Moving to you now!', 4); later(1.2, () => { teamAlive().forEach(m => { if (m.wait) { m.runTo = m.wait; m.wait = null; } }); MISSION.holdGround = 'TEAM BOARDING — HOLD ON THE GROUND'; }); }); } }]); });
+}
+SETPIECES.v4 = (T) => {
+  if (!T.patrol) { T.patrol = true; startMigPatrol(); }
+  if (!T.patrolEnd && MISSION.stage !== 'search') { T.patrolEnd = true; endMigPatrol(); }
+  if (!T.charge && MISSION.stage === 'board') { T.charge = true; vcChargeEast(); }
+  updateMigPatrol(MISSION._dt || 0.016);
+};
+// the forest between the team and the LZ is burned out: dead trees, scorched earth, smouldering stumps
+L4.burnt = TEAM_PATH.concat([[-75, -190]]); L4.burntW = 34;
+L4.paint = (L4.paint || []).concat([{ type: 'line', pts: L4.burnt, w: 66, c: '#3a3329', a: 0.6 }, { type: 'line', pts: L4.burnt, w: 40, c: '#2c2720', a: 0.6 }, { type: 'line', pts: L4.burnt, w: 16, c: '#6a6152', a: 0.35 }]);
+
+Object.entries(SETPIECES).forEach(([id, fn]) => { const D = MDEFS[id]; if (!D || !D.update) return; const u0 = D.update, s0 = D.start; D.start = cp => { s0(cp); MISSION.sp = {}; }; D.update = dt => { u0(dt); MISSION._dt = dt; if (!MISSION.sp) MISSION.sp = {}; try { fn(MISSION.sp); } catch (err) { console.error('setpiece ' + id + ': ' + err.message); } }; });
 
 function boot() {
   loadSave(); initCloudSave(); updateMusicButtons(); resize(); FX.init();
