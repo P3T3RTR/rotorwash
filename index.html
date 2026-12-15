@@ -236,7 +236,7 @@ body.ingame #c{cursor:none}
       <b>CRATES</b><span>Go LOW and hover over a crate to winch it up: green = armor, yellow = ammo</span>
       <b>AREA</b><span>Stay inside the area of operations (dashed yellow line on the minimap). Stray outside too long and a MiG-21 comes to shoot you down</span>
       <b>M</b><span>Music on / off &middot; <b>Esc</b> pause</span>
-      <b>CONTROLLER</b><span>Left stick fly &middot; right stick aim (gentle aim assist) &middot; RT / RB guns &middot; LT / LB rockets and missiles &middot; A land / take off &middot; B high / low &middot; X flares &middot; Y reload (Cobra: turret mode) &middot; D-pad left / right weapon &middot; Start pause &middot; View map. In menus: D-pad or stick to move, A to choose, B to go back</span>
+      <b>CONTROLLER</b><span>Left stick fly &middot; right stick aim (gentle aim assist) &middot; RT / RB guns &middot; LT / LB rockets and missiles &middot; A land / take off &middot; B high / low &middot; X flares &middot; Y reload (Cobra: turret mode) &middot; D-pad left / right weapon &middot; L3 call strike &middot; R3 switch strike &middot; Start pause &middot; View map. In menus: D-pad or stick to move, A to choose, B to go back</span>
     </div>
     <p class="muted" style="font-size:14px;line-height:1.6">Shoot buildings to punch holes in walls and roofs &mdash; enemies hiding inside become visible and can be hit. Explosions flatten trees and huts. Minigun pods overheat, grenade and rocket pods must reload.</p>
     <div style="text-align:center;margin-top:16px"><button class="btn" data-back="scrTitle">Back</button></div>
@@ -283,7 +283,7 @@ body.ingame #c{cursor:none}
   <div class="panel">
     <h2>PAUSED</h2>
     <div class="keys">
-      <b>W A S D</b><span>Fly</span><b>MOUSE</b><span>Aim &middot; left click guns &middot; right click rockets</span><b>R</b><span>Reload</span><b>C</b><span>High / low altitude</span><b>SPACE</b><span>Land / take off</span><b>M</b><span>Music on/off</span>
+      <b>W A S D</b><span>Fly</span><b>MOUSE</b><span>Aim &middot; left click guns &middot; right click rockets</span><b>R</b><span>Reload</span><b>Q / E</b><span>Switch / call in a strike on your crosshair</span><b>C</b><span>High / low altitude</span><b>SPACE</b><span>Land / take off</span><b>M</b><span>Music on/off</span>
     </div>
     <div style="margin:-4px 0 16px"><button class="btn ghost musicToggle" style="font-size:13px;padding:7px 14px"></button> <span class="muted" id="musicName2" style="font-size:12px"></span></div>
     <div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn" id="btnResume">Resume</button><button class="btn ghost" id="btnSens">Stick aim: Low</button><button class="btn ghost" id="btnRestart">Restart</button><button class="btn red" id="btnQuit">Abort mission</button></div>
@@ -2393,6 +2393,7 @@ function enemyShoot(e, gun, mz, tx, ty, tz, lead) {
   AudioSys.enemyGun(G.snd, AudioSys.vol(Math.hypot(e.x - P.x, e.z - P.z)) * 0.8);
 }
 function canSee(e, dt) {
+  if (SMOKESCR.length && inScreen(P.x, P.z)) return false;
   e.losT = (e.losT || 0) - dt;
   if (e.losT <= 0) { e.losT = 0.3 + Math.random() * 0.15; e.los = terrainLOS(e.x, e.y + (e.eyeH || 2.2), e.z, P.x, P.y + 1.5, P.z); }
   return e.los;
@@ -2420,9 +2421,10 @@ class Enemy {
   takeDamage(d, src) {
     if (!this.alive) return;
     if (this.frontArmor) { const off = Math.abs(angDiff(this.heading, headingTo(P.x - this.x, P.z - this.z))); if (off < 0.9) { d *= 0.35; this.armorHits = (this.armorHits || 0) + 1; if (this.armorHits === 25) radio('COPILOT', 'We\'re just scratching his armour! Hit him from the side or behind!', 4); FX.spawn('fire', { x: this.x + rand(-1, 1), y: this.y + 3, z: this.z + rand(-1, 1), life: 0.15, s0: 0.25, s1: 0.1, color: '#cfe8ff', a0: 1 }); } else { FX.spawn('fire', { x: this.x + rand(-1.5, 1.5), y: this.y + 2.5, z: this.z + rand(-1.5, 1.5), life: 0.25, s0: 0.6, s1: 0.2, color: '#ff8a2a', a0: 1 }); } }
-    this.hp -= d;
+    this.hp -= d; const scripted = d >= 9999;
     if (this.onHit) this.onHit(d, src);
-    if (this.hp <= 0) { this.alive = false; GAME.kills += this.prop ? 0 : 1; GAME.score += this.score; ETYPES[this.type].die(this); if (MISSION.onKill) MISSION.onKill(this); }
+    if (this.hp <= 0) { this.alive = false; GAME.kills += this.prop ? 0 : 1; GAME.score += this.score; ETYPES[this.type].die(this); if (MISSION.onKill) MISSION.onKill(this); if (!scripted) try { onPlayerKill(this, src); } catch (err) { } }
+    else if (!scripted) try { onPlayerHit(this, d, src); } catch (err) { }
   }
   update(dt) { ETYPES[this.type].update(this, dt); }
   muzzle(local) { this.group.updateMatrixWorld(true); return this.group.localToWorld(new THREE.Vector3(...local)); }
@@ -3557,8 +3559,10 @@ function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   try { updatePad(dt); } catch (err) { }
   try { updateScenery(dt); updateAmbience(dt); } catch (err) { }
-  if (GAME.state === 'play') try { updateSetpieces(dt); } catch (err) { }
-  if (GAME.state === 'play') { step(dt); renderer.render(scene, camera); }
+  let sdt = dt; if (JUICE.slowT > 0) { JUICE.slowT -= dt; sdt = dt * 0.3; }
+  try { updateJuice(dt); updateStrikes(dt); } catch (err) { }
+  if (GAME.state === 'play') try { updateSetpieces(sdt); } catch (err) { }
+  if (GAME.state === 'play') { step(sdt); renderer.render(scene, camera); }
   else if (GAME.state === 'paused' || GAME.state === 'result' || GAME.state === 'map') { FX.update(dt * (GAME.state === 'result' ? 1 : 0)); renderer.render(scene, camera); }
   else {
     // attract mode: drift over the battlefield behind the menus
@@ -4439,7 +4443,7 @@ Object.assign(BRIEF, {
 /* ---------- shared systems: landable decks/roofs, smoke, storm, fuel, guided-missile budget ---------- */
 const PLATFORMS = [], SMOKES = [];
 function platH(x, z) { let h = -99; for (const p of PLATFORMS) if (Math.abs(x - p.x) < p.hw && Math.abs(z - p.z) < p.hd) h = Math.max(h, p.h); return h; }
-const inSmoke = (x, z, k) => SMOKES.some(s => Math.hypot(x - s.x, z - s.z) < s.r * (k || 1));
+const inSmoke = (x, z, k) => SMOKES.some(s => Math.hypot(x - s.x, z - s.z) < s.r * (k || 1)) || SMOKESCR.some(s => Math.hypot(x - s.x, z - s.z) < s.r * (k || 1));
 const STORM = { k: 0 }, STORM_COL = new THREE.Color(0xb48a55);
 function guidedOnPlayer() { return PROJ.filter(p => p.own === 'e' && (p.kind === 'irm' || p.kind === 'sagger' || p.kind === 'sam') && !p.lost).length; }
 function updateFuel(dt) {
@@ -6086,6 +6090,7 @@ function updatePad(dt) {
     if (hit(0)) padKey('Space'); if (hit(1)) padKey('KeyC'); if (hit(2)) padKey('KeyF');
     if (hit(3)) padKey(P.def && P.def.id === 'ah1' ? 'KeyT' : 'KeyR');
     if (hit(14) || hit(15)) { const n = P.weapons.filter(w => !w.nose).length || 1; P.cur = (P.cur + (hit(15) ? 1 : n - 1)) % n; toast('WEAPON: ' + (P.weapons[P.cur] ? P.weapons[P.cur].arm.name.toUpperCase() : '')); }
+    if (hit(10)) callStrike(); if (hit(11)) cycleStrike();
     if (hit(12)) padKey('KeyR'); if (hit(9)) padKey('Escape'); if (hit(8)) padKey('Tab'); if (hit(13)) padKey('KeyM');
     if (gp.vibrationActuator && P.flashT > 0.25 && !PAD.rumbled) { PAD.rumbled = true; gp.vibrationActuator.playEffect('dual-rumble', { duration: 160, strongMagnitude: 0.7, weakMagnitude: 0.4 }).catch(() => {}); } if (P.flashT < 0.1) PAD.rumbled = false;
   } else {
@@ -6642,6 +6647,7 @@ function updateBattles(dt) {
     });
     // line broken: allies roll forward, the next Iraqi line is further north
     if (!fo.length && !B.next) {
+      if ((B.pk || 0) >= 2) { B.pk = 0; STRIKE.charge = Math.min(STRIKE.max, STRIKE.charge + 1); toast('+1 STRIKE — THE GROUND FORCES THANK YOU'); radio(BATTLE_CALL[B.i % 4], 'Good shooting, aviator! We owe you one — our fire support is on your call.', 4); }
       if (B.wave < B.waves) { B.next = true; if (dP < 400) radio(BATTLE_CALL[B.i % 4], pick(['Objective clear! Moving up to the next line!', 'Position taken — push, push, push!', 'They\'re falling back! All Warhorse elements, advance!']), 3);
         later(10, () => { if (!BAT.list.includes(B)) return; B.next = false; battleWave(B); al.forEach(a => { a.path = [[a.x, a.z], [a.x, B.lineZ + (a.kind.startsWith('humvee') ? 115 : 75)]]; a.pi = 1; }); }); }
       else if (!B.done) { B.done = true; if (dP < 400) radio(BATTLE_CALL[B.i % 4], 'Final objective secured. Thanks for the help, aviators!', 3); al.forEach(a => { a.path = [[a.x, a.z], [a.x, B.lineZ - 60]]; a.pi = 1; }); }
@@ -6654,6 +6660,111 @@ function updateBattles(dt) {
 // hook the battles into the land missions of the Gulf campaign
 Object.keys(BATTLES).forEach(id => { const D = MDEFS[id]; if (!D) return; const u0 = D.update;
   D.update = dt => { if (!MISSION.battles) { MISSION.battles = true; try { startBattles(id); } catch (err) { console.error('battles', err); } } u0(dt); try { updateBattles(dt); } catch (err) { console.error('battles', err); } }; });
+
+/* =====================================================================
+   HIT FEEDBACK: hit markers, kill pops, kill streaks, slow motion on big kills
+   ===================================================================== */
+const JUICE = { hitT: 0, sndT: 0, streak: 0, streakT: 0, slowT: 0 };
+(function () {
+  const css = document.createElement('style');
+  css.textContent = `#hitmk{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;z-index:25;opacity:0;transition:opacity .12s}
+#hitmk.on{opacity:1;transition:none}#hitmk line{stroke:#fff;stroke-width:3;stroke-linecap:round}#hitmk.kill line{stroke:#ff4a3a;stroke-width:4}
+.kpop{position:fixed;pointer-events:none;z-index:24;font:800 15px 'Courier New',monospace;color:#ffe27a;text-shadow:0 0 4px #000,0 0 2px #000;transform:translate(-50%,-50%);animation:kpop 1.1s ease-out forwards;white-space:nowrap}
+.kpop.big{font-size:20px;color:#ff9a3a}.kpop.ally{color:#8fd0ff}
+@keyframes kpop{0%{opacity:0;transform:translate(-50%,-30%) scale(.6)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-260%) scale(1)}}
+#strikeHud{position:fixed;right:14px;bottom:118px;z-index:22;pointer-events:none;font:700 12px 'Courier New',monospace;color:#f3e7c4;background:rgba(10,12,8,.55);border:1px solid rgba(255,230,160,.35);padding:5px 10px;border-radius:4px;text-align:center;letter-spacing:1px;text-shadow:0 0 3px #000}
+#strikeHud .pips span{display:inline-block;width:16px;height:7px;margin:0 2px;background:rgba(255,255,255,.15);border:1px solid rgba(255,230,160,.5);position:relative;overflow:hidden}
+#strikeHud .pips span i{position:absolute;left:0;top:0;bottom:0;background:#ffcf4a}#strikeHud b{color:#ffcf4a}#strikeHud small{opacity:.7;font-size:10px}
+#strikeHud.ready{border-color:#ffcf4a;box-shadow:0 0 10px rgba(255,200,60,.35)}`;
+  document.head.appendChild(css);
+  const hm = document.createElement('div'); hm.id = 'hitmk'; hm.innerHTML = '<svg viewBox="-17 -17 34 34"><line x1="-13" y1="-13" x2="-6" y2="-6"/><line x1="13" y1="-13" x2="6" y2="-6"/><line x1="-13" y1="13" x2="-6" y2="6"/><line x1="13" y1="13" x2="6" y2="6"/></svg>'; document.body.appendChild(hm);
+  const sh = document.createElement('div'); sh.id = 'strikeHud'; sh.style.display = 'none'; document.body.appendChild(sh);
+})();
+Object.assign(AudioSys, {
+  hitmark() { this.tone({ type: 'square', freq: 1800, freqEnd: 1200, dur: 0.035, gain: 0.05, lp: 4000 }); this.noise({ dur: 0.04, type: 'bandpass', freq: 900, q: 2, gain: 0.12 }); },
+  killmark() { this.tone({ type: 'triangle', freq: 660, dur: 0.07, gain: 0.09 }); this.tone({ type: 'triangle', freq: 990, dur: 0.12, gain: 0.08, when: this.t() + 0.06 }); },
+  brrt() { this.noise({ dur: 1.3, type: 'bandpass', freq: 240, q: 1.2, gain: 0.55, attack: 0.03 }); this.tone({ type: 'sawtooth', freq: 65, dur: 1.3, gain: 0.08, lp: 600 }); },
+  radioCall() { this.noise({ dur: 0.12, type: 'bandpass', freq: 2400, q: 2, gain: 0.1 }); },
+});
+function screenOf(x, y, z) { const v = new THREE.Vector3(x, y, z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight, v.z < 1]; }
+function hitMarker(kill) {
+  const el = $('hitmk'); if (!el) return; el.style.left = INPUT.mx + 'px'; el.style.top = INPUT.my + 'px'; el.classList.toggle('kill', !!kill); el.classList.add('on'); JUICE.hitT = kill ? 0.3 : 0.12;
+  if (GAME.time > JUICE.sndT) { JUICE.sndT = GAME.time + 0.07; kill ? AudioSys.killmark() : AudioSys.hitmark(); }
+}
+function killPop(e, txt, cls) { const [sx, sy, ok] = screenOf(e.x, e.y + (e.height || 2) + 1, e.z); if (!ok) return; const d = document.createElement('div'); d.className = 'kpop ' + (cls || ''); d.textContent = txt; d.style.left = sx + 'px'; d.style.top = sy + 'px'; document.body.appendChild(d); setTimeout(() => d.remove(), 1150); }
+const STREAK_LINES = { 3: ['That\'s three!', 'Three down — keep it up!'], 5: ['Five! You\'re on fire!', 'FIVE in a row — outstanding shooting!'], 8: ['Eight! They don\'t know what hit them!', 'Eight kills — legendary!'], 12: ['TWELVE! Somebody stop this guy!', 'Twelve! Save some for the Air Force!'] };
+function onPlayerHit(e, d, src) { if (src === 'ally' || e.friendly || e.prop || GAME.state !== 'play') return; hitMarker(false); }
+function onPlayerKill(e, src) {
+  if (src === 'ally' || e.friendly || e.prop || GAME.state !== 'play') return;
+  hitMarker(true); const big = (e.metal && e.score >= 600) || e.air || e.type === 'sam' || e.type === 'sa6' || e.type === 'scud' || e.type === 'hind';
+  if (e.score) killPop(e, '+' + e.score + (e.battleFoe ? '  ASSIST' : ''), big ? 'big' : e.battleFoe ? 'ally' : '');
+  if (big) { JUICE.slowT = Math.max(JUICE.slowT, e.air || e.type === 'hind' ? 0.6 : 0.35); CAM.shake = Math.max(CAM.shake, 0.9); FX.flash(e.x, e.y + 2, e.z, 3); }
+  JUICE.streak = GAME.time - JUICE.streakT < 5 ? JUICE.streak + 1 : 1; JUICE.streakT = GAME.time;
+  const L = STREAK_LINES[JUICE.streak]; if (L) { radio('COPILOT', pick(L), 2.5); toast(JUICE.streak + ' KILL STREAK'); }
+  // strike charges: every kill feeds the meter, helping the ground forces feeds it more
+  STRIKE.charge = Math.min(STRIKE.max, STRIKE.charge + (e.score || 100) / 2600 * (e.battleFoe ? 1.5 : 1));
+  if (e.battleFoe && typeof BAT !== 'undefined') { const B = BAT.list[e.bIdx]; if (B) B.pk = (B.pk || 0) + 1; }
+}
+function updateJuice(dt) {
+  if (JUICE.hitT > 0) { JUICE.hitT -= dt; if (JUICE.hitT <= 0) { const el = $('hitmk'); el && el.classList.remove('on'); } else { const el = $('hitmk'); el.style.left = INPUT.mx + 'px'; el.style.top = INPUT.my + 'px'; } }
+}
+
+/* =====================================================================
+   STRIKES YOU CALL IN: earn charges by killing, then spend them on an air strike, artillery or smoke
+   Keyboard: Q switch strike · E call it on your crosshair. Controller: R3 switch · L3 call.
+   ===================================================================== */
+const STRIKE_SETS = {
+  vietnam: [{ id: 'napalm', name: 'PHANTOM NAPALM', cost: 1 }, { id: 'arty', name: '105 MM ARTILLERY', cost: 1 }, { id: 'smoke', name: 'SMOKE SCREEN', cost: 1 }, { id: 'arclight', name: 'B-52 ARC LIGHT', cost: 3 }],
+  gulf: [{ id: 'a10', name: 'A-10 GUN RUN', cost: 1 }, { id: 'mlrs', name: 'MLRS BARRAGE', cost: 2 }, { id: 'smoke', name: 'SMOKE SCREEN', cost: 1 }],
+  ukraine: [{ id: 'arty', name: '155 MM ARTILLERY', cost: 1 }, { id: 'himars', name: 'HIMARS STRIKE', cost: 2 }, { id: 'smoke', name: 'SMOKE SCREEN', cost: 1 }],
+};
+const STRIKE = { charge: 1, max: 3, sel: 0, busy: 0, mid: null };
+const SMOKESCR = [];
+function strikeSet() { const D = MDEFS[MID] || {}; return STRIKE_SETS[D.camp || 'vietnam'] || STRIKE_SETS.vietnam; }
+function strikeReset() { STRIKE.charge = 1; STRIKE.sel = 0; STRIKE.busy = 0; SMOKESCR.length = 0; }
+function callStrike() {
+  if (GAME.state !== 'play' || MISSION.cinematic || P.state === 'dead') return;
+  const S = strikeSet()[STRIKE.sel % strikeSet().length];
+  if (STRIKE.busy > 0) { toast('STRIKE ALREADY INBOUND'); return; }
+  if (STRIKE.charge < S.cost) { toast(`${S.name} NEEDS ${S.cost} CHARGE${S.cost > 1 ? 'S' : ''} — KILL MORE TARGETS`); AudioSys.click(); return; }
+  const tx = INPUT.aim.x, tz = INPUT.aim.z, dx = tx - P.x, dz = tz - P.z, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, ang = Math.atan2(ux, uz);
+  if (S.id !== 'smoke' && L < 30) { toast('TOO CLOSE — AIM FURTHER AWAY'); return; }
+  STRIKE.charge -= S.cost; STRIKE.busy = 6; AudioSys.radioCall();
+  const mark = ringAt(tx, tz, S.id === 'a10' || S.id === 'napalm' ? 5 : S.id === 'smoke' ? 10 : 14); mark.material.color.setHex(S.id === 'smoke' ? 0xd8e0e8 : 0xff5a2a);
+  const unmark = (t) => later(t, () => scene.remove(mark)), danger = L < 45 ? ' Danger close — get clear!' : '';
+  if (S.id === 'a10') {
+    radio('HOG', pick(['Hog 2-1, tally your mark. Rolling in hot!', 'Hog 2-1 in from the south — thirty mike-mike on your mark!']) + danger, 4);
+    flyby(buildA10(), tx, tz, ang, 22, 115, [{ at: -95, fn: () => { AudioSys.brrt(); for (let i = 0; i < 22; i++) later(i * 0.045, () => { const k = -32 + i * 3.0, x = tx + ux * k + rand(-2, 2), z = tz + uz * k + rand(-2, 2); FX.impact(x, z); if (i % 2) FX.explosion(x, surfH(x, z) + 0.6, z, 0.9); strike(x, z, 4.5, 85); }); } }]); unmark(5);
+  } else if (S.id === 'napalm') {
+    radio('PHANTOM', 'Phantom 1-1, I see your mark. Napalm coming in — keep your heads down!' + danger, 4);
+    flyby(buildJetFriendly('#6e7a62'), tx, tz, ang, 26, 130, [{ at: -40, fn: () => napalmLine(tx - ux * 32, tz - uz * 32, tx + ux * 32, tz + uz * 32) }]); unmark(5.5);
+  } else if (S.id === 'arty' || S.id === 'mlrs' || S.id === 'himars') {
+    const n = S.id === 'arty' ? 8 : S.id === 'mlrs' ? 12 : 6, spread = S.id === 'himars' ? 6 : S.id === 'mlrs' ? 18 : 14;
+    radio(S.id === 'arty' ? 'REDLEG' : S.id === 'mlrs' ? 'STEEL RAIN' : 'HIMARS', S.id === 'arty' ? 'Fire mission received. Shot out — splash in five!' : S.id === 'mlrs' ? 'Steel Rain, fire mission on your grid. Rockets away!' : 'Precision fire mission confirmed. Rounds away — impact in five.', 4);
+    if (S.id === 'arty') { for (let i = 0; i < n; i++) later(4.2 + i * 0.32 + rand(0, 0.2), () => { const x = tx + rand(-spread, spread), z = tz + rand(-spread, spread); FX.explosion(x, surfH(x, z) + 1.2, z, 2.4); FX.dust(x, surfH(x, z) + 0.5, z, 2); strike(x, z, 7, 120); knockTrees(x, z, 5); AudioSys.boom(1.4, AudioSys.vol(Math.hypot(P.x - x, P.z - z))); }); later(3, () => AudioSys.whistle()); unmark(7.5); }
+    else { const tg = []; for (let i = 0; i < n; i++) tg.push([tx + rand(-spread, spread), tz + rand(-spread, spread)]); rocketArtillery(P.x + rand(-60, 60), P.z + 640, tg); unmark(7); }
+  } else if (S.id === 'smoke') {
+    radio('COPILOT', 'Smoke out! They can\'t see us in there.', 3);
+    const s = { x: tx, z: tz, r: 22, t: 24, em: [] }; for (let i = 0; i < 7; i++) { const a = i / 7 * TAU, x = tx + Math.cos(a) * 11 * (i ? 1 : 0), z = tz + Math.sin(a) * 11 * (i ? 1 : 0); later(0.3 + i * 0.1, () => { FX.dust(x, surfH(x, z) + 1, z, 3); s.em.push(FX.emitter(() => new THREE.Vector3(x + rand(-3, 3), surfH(x, z) + rand(0.5, 3), z + rand(-3, 3)), 9, 3.2, false, '#dde3e6')); }); }
+    SMOKESCR.push(s); unmark(2.5); STRIKE.busy = 2;
+  } else if (S.id === 'arclight') {
+    radio('ARC LIGHT', 'Arc Light, three BUFFs inbound at thirty thousand feet. Get well clear of your mark!', 5);
+    later(5, () => bombRun(tx - ux * 70, tz - uz * 70, tx + ux * 70, tz + uz * 70, 26, 240, 9)); later(4, () => AudioSys.distant()); unmark(9); STRIKE.busy = 10;
+  }
+}
+function cycleStrike() { const set = strikeSet(); STRIKE.sel = (STRIKE.sel + 1) % set.length; AudioSys.click(); }
+function inScreen(x, z) { return SMOKESCR.some(s => Math.hypot(x - s.x, z - s.z) < s.r); }
+function updateStrikes(dt) {
+  if (STRIKE.mid !== MISSION.timers) { STRIKE.mid = MISSION.timers; strikeReset(); }
+  STRIKE.busy = Math.max(0, STRIKE.busy - dt);
+  for (let i = SMOKESCR.length - 1; i >= 0; i--) { const s = SMOKESCR[i]; s.t -= dt; if (s.t <= 0) { s.em.forEach(e => { const k = FX.emitters.indexOf(e); if (k >= 0) FX.emitters.splice(k, 1); }); SMOKESCR.splice(i, 1); } }
+  const el = $('strikeHud'); if (!el) return; const show = GAME.state === 'play' && !MISSION.cinematic; el.style.display = show ? 'block' : 'none'; if (!show) return;
+  const set = strikeSet(), S = set[STRIKE.sel % set.length], pips = []; for (let i = 0; i < STRIKE.max; i++) pips.push(`<span><i style="width:${Math.round(clamp(STRIKE.charge - i, 0, 1) * 100)}%"></i></span>`);
+  const key = PAD.on ? ['R3', 'L3'] : ['Q', 'E'], ready = STRIKE.charge >= S.cost && STRIKE.busy <= 0;
+  const html = `<b>${S.name}</b> <small>(${S.cost})</small> <span class="pips">${pips.join('')}</span><br><small>${key[0]} switch · ${key[1]} call on crosshair${STRIKE.busy > 0 ? ' · INBOUND' : ''}</small>`;
+  if (el._h !== html) { el._h = html; el.innerHTML = html; } el.classList.toggle('ready', ready);
+}
+addEventListener('keydown', e => { if (GAME.state !== 'play' || e.repeat) return; if (e.code === 'KeyQ') cycleStrike(); else if (e.code === 'KeyE') callStrike(); });
 
 function boot() {
   loadSave(); initCloudSave(); updateMusicButtons(); resize(); FX.init();
