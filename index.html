@@ -2741,7 +2741,7 @@ const LEVEL1 = {
     { type: 'punji', x: -95, z: 18, r: 14, n: 90 }, { type: 'punji', x: -52, z: 62, r: 10, n: 60 },
   ],
 };
-const MISSION = { done: false, timers: [] };
+const MISSION = { done: false, timers: [], flags: {} };
 function later(sec, fn) { MISSION.timers.push({ t: GAME.time + sec, fn }); }
 const SAMSITES = [], PICKUPS = [];
 let markers = [], ZONE = null;
@@ -3318,6 +3318,7 @@ function drawTacticalMap(c, live) {
   const I = live ? (MISSION.intel || {}) : {}, fog = live && MISSION.fog ? MISSION.fog : makeFog();
   g.save(); g.globalAlpha = 0.88; g.imageSmoothingEnabled = true; g.drawImage(fog, X(MAP.x0), Z(MAP.z0), (MAP.x1 - MAP.x0) * s, (MAP.z1 - MAP.z0) * s); g.restore();
   SAMSITES.forEach(st => { if (!live || !st.radar.alive || !st.known) return; g.strokeStyle = 'rgba(255,70,40,.85)'; g.setLineDash([5, 4]); g.lineWidth = 1.5; g.beginPath(); g.arc(X(st.radar.x), Z(st.radar.z), 205 * s, 0, TAU); g.stroke(); g.setLineDash([]); lbl('SA-2', st.radar.x, st.radar.z, '#ff7a5a'); });
+  if (live) ENTS.forEach(e => { if (!e.ally || !e.alive) return; g.fillStyle = '#5ab4ff'; g.fillRect(X(e.x) - 2, Z(e.z) - 2, 4, 4); });
   if (live) ENTS.forEach(e => { if (!e.alive || !(e.aa || e.metal) || e.friendly || !e.spotted) return; g.fillStyle = e.type === 'hind' ? '#ff2020' : '#ff6a3a'; g.fillRect(X(e.x) - 2.5, Z(e.z) - 2.5, 5, 5); });
   const obj = MID !== 'v1' ? MDEF().mapObj(live) : [[{ x: 0, z: 640 }, 'LZ BRAVO', true], [VILLAGE, 'XA LOC', MISSION.kitTaken && live]];
   if (MID === 'v1' && live && MISSION.kitTaken) obj.push([BASE, 'HILL 412 · VC BASE', MISSION.flags && MISSION.flags.baseDone]);
@@ -3455,6 +3456,7 @@ $('btnLaunch').onclick = () => { if ($('btnLaunch').disabled) return; AudioSys.c
 let BASE_CHILDREN = null, levelDirty = false;
 function resetWorld() {
   scene.children.slice().forEach(o => { if (!BASE_CHILDREN.has(o)) scene.remove(o); }); $('minimap').style.filter = ''; if (typeof SETP !== 'undefined') { SETP.jets.length = 0; SETP.fx.length = 0; }
+  if (typeof BSHOTS !== 'undefined') { BSHOTS.length = 0; BAT.list = []; }
   ENTS.length = 0; PROJ.length = 0; BUILDINGS.length = 0; SAMSITES.length = 0; PLATFORMS.length = 0; SMOKES.length = 0; STORM.k = 0; PICKUPS.length = 0; markers = []; RADIO_Q.length = 0; radioCur = null; winchLine = null; P.winch = null; P.gy = undefined;
   VEG.trees = []; VEG.grid = new Map(); VEG.meshes = []; VEG.chunks = [];
   FX.clear(); TRIG.forEach(t => t.done = false); P.model = null; P.smoke = P.fire = null; P.crashed = false;
@@ -6462,6 +6464,196 @@ L4.burnt = TEAM_PATH.concat([[-75, -190]]); L4.burntW = 34;
 L4.paint = (L4.paint || []).concat([{ type: 'line', pts: L4.burnt, w: 66, c: '#3a3329', a: 0.6 }, { type: 'line', pts: L4.burnt, w: 40, c: '#2c2720', a: 0.6 }, { type: 'line', pts: L4.burnt, w: 16, c: '#6a6152', a: 0.35 }]);
 
 Object.entries(SETPIECES).forEach(([id, fn]) => { const D = MDEFS[id]; if (!D || !D.update) return; const u0 = D.update, s0 = D.start; D.start = cp => { s0(cp); MISSION.sp = {}; }; D.update = dt => { u0(dt); MISSION._dt = dt; if (!MISSION.sp) MISSION.sp = {}; try { fn(MISSION.sp); } catch (err) { console.error('setpiece ' + id + ': ' + err.message); } }; });
+
+/* =====================================================================
+   GULF WAR GROUND BATTLES: US M1A1 Abrams, M2 Bradleys and Humvees fight Iraqi positions on the
+   flanks of every land mission. Allies only shoot at the Iraqis of their own battle, so missions
+   play out as before, and the Iraqis shoot back (at them, and at you if you come close).
+   ===================================================================== */
+const TAN = '#c2ab7a', TAN2 = '#ad9767', TAN3 = '#9a855a', TDK = '#3a362a';
+function chevronTex() { return texCached('chev', () => canvasTex(128, 128, (g) => { g.strokeStyle = '#121210'; g.lineWidth = 22; g.lineCap = 'butt'; g.beginPath(); g.moveTo(14, 112); g.lineTo(64, 20); g.lineTo(114, 112); g.stroke(); })); }
+function vsPanel(p, x, y, z, w, d) { bx(p, w, 0.03, d, '#ff6a24', x, y, z); }
+function buildM1() { // M1A1 Abrams: low wide hull, flat angular turret, long 120 mm gun, big bustle rack
+  const g = new THREE.Group();
+  tracks(g, 7.0, 1.55, 7, 0.36, '#3e3c31');
+  [-1, 1].forEach(s => { bx(g, 0.1, 0.72, 5.0, TAN2, s * 1.98, 1.0, -0.9); bx(g, 0.1, 0.5, 1.9, TAN2, s * 1.98, 1.12, 2.5); for (let i = 0; i < 5; i++) bx(g, 0.02, 0.6, 0.04, TAN3, s * 2.04, 1.0, -3.0 + i * 1.0); });
+  bx(g, 3.5, 0.6, 7.3, TAN, 0, 1.05, 0.05); bx(g, 3.9, 0.08, 7.4, TAN2, 0, 1.39, 0.05);
+  bx(g, 3.5, 0.1, 1.3, TAN, 0, 1.05, -3.85, 0.42); bx(g, 0.9, 0.06, 0.5, TDK, 0, 1.44, -3.0); // glacis + driver hatch
+  for (let i = 0; i < 4; i++) bx(g, 2.8, 0.05, 0.35, TDK, 0, 1.45, 2.0 + i * 0.5); // engine deck grilles
+  bx(g, 3.4, 0.6, 0.2, TAN2, 0, 1.0, 3.7); [-1, 1].forEach(s => bx(g, 0.45, 0.3, 0.12, '#262620', s * 1.2, 1.05, 3.83));
+  [-1, 1].forEach(s => bx(g, 0.08, 0.24, 0.12, '#f0e8c8', s * 1.45, 1.3, -3.95));
+  const yaw = grp(g, 0, 1.45, 0.4);
+  slab2(yaw, [[-0.75, -2.45], [0.75, -2.45], [1.75, -1.05], [1.8, 1.4], [-1.8, 1.4], [-1.75, -1.05]], 0.82, M(TAN), 0);
+  slab2(yaw, [[-0.7, -2.4], [0.7, -2.4], [1.7, -1.0], [1.75, 1.35], [-1.75, 1.35], [-1.7, -1.0]], 0.06, M(TAN2), 0.82);
+  bx(yaw, 3.2, 0.06, 1.4, TDK, 0, 0.62, 2.15); [-1, 1].forEach(s => bx(yaw, 0.06, 0.5, 1.4, TDK, s * 1.6, 0.35, 2.15)); bx(yaw, 3.2, 0.5, 0.06, TDK, 0, 0.35, 2.85); // bustle rack
+  [[-0.9, '#6a6448'], [0.2, '#59603f'], [1.0, '#7a6e4c']].forEach(([x, c]) => bx(yaw, 0.7, 0.4, 1.1, c, x, 0.3, 2.15)); // packs and bedrolls
+  bx(yaw, 0.5, 0.42, 0.6, TAN2, 0.8, 1.0, -0.95); bx(yaw, 0.42, 0.2, 0.04, '#26353c', 0.8, 1.04, -1.27); // gunner's sight box
+  cy(yaw, 0.38, 0.42, 0.3, TAN2, 0.75, 0.98, 0.25, 0, 0, 0, 10); cy(yaw, 0.03, 0.03, 1.3, '#1d1d19', 0.75, 1.32, -0.35, Math.PI / 2, 0, 0, 5); // commander's .50
+  cy(yaw, 0.32, 0.32, 0.16, TAN2, -0.7, 0.92, 0.1, 0, 0, 0, 10); cy(yaw, 0.02, 0.02, 0.9, '#1d1d19', -0.7, 1.12, -0.3, Math.PI / 2, 0, 0, 5); // loader's M240
+  [-1, 1].forEach(s => { cy(yaw, 0.1, 0.1, 0.7, TDK, s * 1.62, 0.6, -0.4, 0.5, 0, 0, 6); cy(yaw, 0.1, 0.1, 0.7, TDK, s * 1.62, 0.6, -0.15, 0.5, 0, 0, 6); });
+  cy(yaw, 0.012, 0.012, 2.6, '#1d1d19', -1.4, 1.6, 1.2, 0, 0, 0, 3); // radio whip
+  vsPanel(yaw, -0.4, 0.89, 0.6, 1.0, 0.55); // orange ID panel
+  [-1, 1].forEach(s => decal(yaw, chevronTex(), 0.8, 0.8, s * 1.82, 0.42, 0.2, s * Math.PI / 2));
+  decal(g, chevronTex(), 0.8, 0.8, 0, 1.0, 3.82, 0);
+  const pitch = grp(yaw, 0, 0.42, -2.35); bx(pitch, 1.0, 0.62, 0.5, TAN2, 0, 0, 0.15);
+  cy(pitch, 0.13, 0.15, 2.8, TAN3, 0, 0, -1.4, Math.PI / 2, 0, 0, 8); cy(pitch, 0.1, 0.11, 2.6, '#7a6c4a', 0, 0, -4.0, Math.PI / 2, 0, 0, 8); bx(pitch, 0.22, 0.22, 0.25, TAN3, 0, 0, -5.2);
+  return { group: g, yaw, pitch, muz: new THREE.Vector3(0, 0, -5.4) };
+}
+function buildM2() { // M2A2 Bradley: tall slab-sided hull, sharply sloped nose, offset turret with the TOW box on the left
+  const g = new THREE.Group();
+  tracks(g, 6.4, 1.45, 6, 0.36, '#3e3c31');
+  bx(g, 3.1, 1.3, 5.6, TAN, 0, 1.4, 0.35); bx(g, 3.1, 0.12, 1.6, TAN, 0, 1.7, -2.85, 0.95); bx(g, 3.1, 0.12, 0.9, TAN, 0, 1.05, -2.95, -0.5);
+  [-1, 1].forEach(s => { bx(g, 0.12, 0.95, 5.0, TAN2, s * 1.82, 1.25, 0.2); for (let i = 0; i < 5; i++) bx(g, 0.03, 0.85, 0.04, TAN3, s * 1.89, 1.25, -1.9 + i * 1.0); bx(g, 0.1, 0.18, 5.0, TDK, s * 1.88, 1.75, 0.2); });
+  bx(g, 2.0, 1.1, 0.12, TAN2, 0, 1.4, 3.17); bx(g, 0.7, 0.4, 0.05, TDK, 0.6, 1.6, 3.24); // rear ramp + door
+  [-1, 1].forEach(s => bx(g, 0.08, 0.24, 0.12, '#f0e8c8', s * 1.3, 1.6, -3.4));
+  bx(g, 0.5, 0.3, 0.9, '#6a6448', -1.1, 2.2, 2.0); bx(g, 0.6, 0.3, 0.9, '#59603f', 0.9, 2.2, 2.2); // stowage
+  decal(g, chevronTex(), 0.8, 0.8, 0, 1.6, 3.24, 0); [-1, 1].forEach(s => decal(g, chevronTex(), 0.75, 0.75, s * 1.95, 1.3, 1.6, s * Math.PI / 2));
+  const yaw = grp(g, 0.3, 2.05, -0.3);
+  bx(yaw, 1.9, 0.65, 2.0, TAN, 0, 0.32, 0); bx(yaw, 1.7, 0.1, 0.6, TAN, 0, 0.55, -1.1, -0.45); bx(yaw, 1.9, 0.05, 2.0, TAN2, 0, 0.66, 0);
+  bx(yaw, 0.55, 0.6, 1.6, TAN2, -1.25, 0.42, 0.1); [-0.14, 0.14].forEach(y => cy(yaw, 0.12, 0.12, 0.05, '#1d1d19', -1.25, 0.42 + y, -0.71, Math.PI / 2, 0, 0, 8)); // TOW box
+  bx(yaw, 0.4, 0.35, 0.45, TAN2, 0.55, 0.85, -0.4); bx(yaw, 0.32, 0.18, 0.04, '#26353c', 0.55, 0.88, -0.64); // ISU sight
+  vsPanel(yaw, 0, 0.69, 0.5, 0.8, 0.5); cy(yaw, 0.012, 0.012, 2.2, '#1d1d19', 0.7, 1.7, 0.8, 0, 0, 0, 3);
+  const pitch = grp(yaw, 0.2, 0.35, -1.0); bx(pitch, 0.45, 0.32, 0.4, TAN3, 0, 0, 0); cy(pitch, 0.05, 0.06, 2.5, '#2a2a22', 0, 0, -1.4, Math.PI / 2, 0, 0, 6); cy(pitch, 0.08, 0.08, 0.5, '#2a2a22', 0, 0, -0.45, Math.PI / 2, 0, 0, 6);
+  return { group: g, yaw, pitch, muz: new THREE.Vector3(0, 0, -2.7), tow: new THREE.Vector3(-1.25, 0.42, -0.9) };
+}
+function buildHMMWV(tow) { // M998 Humvee: wide and low, flat hood, square cab, ring mount with an M2 or a TOW
+  const g = new THREE.Group();
+  [[-1, -1.5], [1, -1.5], [-1, 1.45], [1, 1.45]].forEach(([s, z]) => { cy(g, 0.46, 0.46, 0.36, '#1d1d19', s * 0.98, 0.46, z, 0, 0, Math.PI / 2, 12); cy(g, 0.22, 0.22, 0.38, TAN3, s * 0.98, 0.46, z, 0, 0, Math.PI / 2, 8); });
+  bx(g, 2.15, 0.45, 4.6, TAN, 0, 0.95, 0); bx(g, 2.2, 0.08, 1.3, TAN2, 0, 1.2, -1.5); bx(g, 2.05, 0.3, 1.0, TAN, 0, 1.22, -1.55, 0.12);
+  bx(g, 1.7, 0.4, 0.06, '#1f1f1a', 0, 1.0, -2.32); [-1, 1].forEach(s => { bx(g, 0.22, 0.14, 0.05, '#f0e8c8', s * 0.78, 1.15, -2.33); bx(g, 0.35, 0.12, 1.2, TAN2, s * 1.1, 1.22, -1.5); });
+  bx(g, 2.0, 0.75, 1.5, TAN, 0, 1.6, 0.0); bx(g, 1.8, 0.5, 0.05, GLASS, 0, 1.65, -0.76, -0.12); [-1, 1].forEach(s => bx(g, 0.05, 0.4, 1.0, GLASS, s * 1.01, 1.68, 0.0));
+  bx(g, 2.0, 0.08, 1.5, TAN2, 0, 2.0, 0); bx(g, 2.1, 0.5, 1.6, TAN, 0, 1.2, 1.55); bx(g, 1.9, 0.05, 1.5, TDK, 0, 1.46, 1.55);
+  [-1, 1].forEach(s => bx(g, 0.5, 0.35, 0.5, s < 0 ? '#6a6448' : '#59603f', s * 0.5, 1.65, 1.6));
+  decal(g, chevronTex(), 0.55, 0.55, 0, 1.2, 2.36, 0); vsPanel(g, 0, 1.25, -1.5, 0.9, 0.5);
+  const yaw = grp(g, 0, 2.05, 0.05); cy(yaw, 0.55, 0.55, 0.12, TDK, 0, 0.02, 0, 0, 0, 0, 12);
+  const pitch = grp(yaw, 0, 0.45, -0.2);
+  if (tow) { bx(pitch, 0.32, 0.32, 1.7, TAN2, 0, 0.05, -0.3); cy(pitch, 0.1, 0.1, 0.04, '#1d1d19', 0, 0.05, -1.17, Math.PI / 2, 0, 0, 8); bx(yaw, 0.4, 0.35, 0.4, TAN3, 0, 0.2, 0.3); }
+  else { bx(yaw, 0.75, 0.45, 0.06, TAN2, 0, 0.32, -0.45); bx(pitch, 0.16, 0.18, 0.9, '#1d1d19', 0, 0, -0.1); cy(pitch, 0.035, 0.035, 1.1, '#1d1d19', 0, 0, -1.0, Math.PI / 2, 0, 0, 5); cy(pitch, 0.06, 0.06, 0.3, '#1d1d19', 0, 0, -0.3, Math.PI / 2, 0, 0, 6); }
+  cy(g, 0.012, 0.012, 2.0, '#1d1d19', -0.9, 2.6, 2.1, 0.15, 0, 0, 3);
+  return { group: g, yaw, pitch, muz: new THREE.Vector3(0, 0, tow ? -1.2 : -1.55) };
+}
+
+/* ---------------- allied fighting vehicles ---------------- */
+const ALLY = {
+  abrams: { hp: 700, range: 135, speed: 6.5, build: () => buildM1(), name: 'Abrams' },
+  bradley: { hp: 380, range: 105, speed: 6.8, build: () => buildM2(), name: 'Bradley' },
+  humvee: { hp: 150, range: 85, speed: 9, build: () => buildHMMWV(false), name: 'Humvee' },
+  humveetow: { hp: 150, range: 110, speed: 9, build: () => buildHMMWV(true), name: 'TOW Humvee' },
+};
+const BSHOTS = [];
+function allyHit(t, dmg) { // damage an Iraqi unit without scoring it as your kill or tripping "front armour" chatter
+  if (!t || !t.alive) return; const fa = t.frontArmor, sc = t.score; t.frontArmor = false; t.score = 0; t.takeDamage(dmg, 'ally'); t.frontArmor = fa;
+  if (!t.alive) GAME.kills = Math.max(0, GAME.kills - 1); else t.score = sc;
+}
+function shotFx(kind, from, to, onHit) { // a visible round flying from A to B, with the damage applied on arrival
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, L = Math.hypot(dx, dy, dz) || 1;
+  if (kind === 'tracer' || kind === 'etracer') { const S = 260; FX.tracer(from.x, from.y, from.z, dx / L * S, dy / L * S, dz / L * S, 2.2, kind === 'tracer' ? '#ffd27a' : '#9dff7a', L / S); later(L / S, onHit); return; }
+  const spd = kind === 'tow' || kind === 'rpg' ? (kind === 'tow' ? 70 : 45) : 170, mesh = projMesh(kind === 'tow' ? 'missile' : kind === 'rpg' ? 'rpg' : 'shell'); scene.add(mesh); mesh.position.set(from.x, from.y, from.z); mesh.lookAt(to.x, to.y, to.z);
+  BSHOTS.push({ kind, mesh, x: from.x, y: from.y, z: from.z, vx: dx / L * spd, vy: dy / L * spd, vz: dz / L * spd, t: L / spd, onHit });
+}
+function updateBShots(dt) {
+  for (let i = BSHOTS.length - 1; i >= 0; i--) { const s = BSHOTS[i]; const st = Math.min(dt, s.t); s.x += s.vx * st; s.y += s.vy * st; s.z += s.vz * st; s.t -= dt; s.mesh.position.set(s.x, s.y, s.z);
+    if (s.kind === 'tow' || s.kind === 'rpg') FX.spawn('smoke', { x: s.x, y: s.y, z: s.z, vy: 0.3, life: 0.9, s0: 0.25, s1: 0.8, color: '#d8d2c4', a0: 0.6 });
+    if (s.t <= 0) { scene.remove(s.mesh); BSHOTS.splice(i, 1); s.onHit && s.onHit(); } }
+}
+function clearBShots() { BSHOTS.forEach(s => scene.remove(s.mesh)); BSHOTS.length = 0; }
+function allyFire(e, t) {
+  const A = e.kind, d = Math.hypot(t.x - e.x, t.z - e.z); e.group.updateMatrixWorld(true);
+  const mz = e.m.pitch.localToWorld(e.m.muz.clone()), to = { x: t.x + gauss() * 0.8, y: t.y + (t.height || 2) * 0.5, z: t.z + gauss() * 0.8 }, v = AudioSys.vol(Math.hypot(P.x - e.x, P.z - e.z)) * 0.8;
+  if (A === 'abrams') { e.fcd = rand(4.5, 7); FX.muzzle(mz.x, mz.y, mz.z, 2.4); FX.dust(e.x, e.y + 0.4, e.z, 1.6); e.m.pitch.position.z += 0.35; AudioSys.enemyGun('cannon', v);
+    shotFx('shell', mz, to, () => { FX.explosion(to.x, to.y, to.z, 1.6); allyHit(t, t.metal ? 150 : 90); explodeSoft(to.x, to.z, 4, 40, t); }); }
+  else if (A === 'bradley') { if (t.metal && t.hp > 120 && (e.tow = (e.tow || 0) - 1) < 0 && Math.random() < 0.35) { e.tow = 3; e.fcd = rand(9, 12); const tw = e.m.yaw.localToWorld(e.m.tow.clone()); FX.muzzle(tw.x, tw.y, tw.z, 1.4); AudioSys.missile(v * 0.8);
+      shotFx('tow', tw, to, () => { FX.explosion(to.x, to.y, to.z, 2); allyHit(t, 230); }); return; }
+    e.fcd = rand(2.2, 3.4); for (let k = 0; k < 6; k++) later(k * 0.16, () => { if (!e.alive) return; FX.muzzle(mz.x, mz.y, mz.z, 0.9); AudioSys.enemyGun('cannon', v * 0.45);
+      shotFx('tracer', mz, { x: to.x + gauss() * 1.2, y: to.y, z: to.z + gauss() * 1.2 }, () => { FX.impact(to.x + gauss(), to.z + gauss(), t.metal ? 'metal' : undefined); allyHit(t, t.metal ? 14 : 9); }); }); }
+  else if (A === 'humveetow') { e.fcd = rand(11, 15); FX.muzzle(mz.x, mz.y, mz.z, 1.3); AudioSys.missile(v * 0.7); shotFx('tow', mz, to, () => { FX.explosion(to.x, to.y, to.z, 2); allyHit(t, 230); }); }
+  else { e.fcd = rand(1.6, 2.6); for (let k = 0; k < 8; k++) later(k * 0.1, () => { if (!e.alive) return; FX.muzzle(mz.x, mz.y, mz.z, 0.5); if (k % 2 === 0) AudioSys.enemyGun('dshk', v * 0.4);
+      shotFx('tracer', mz, { x: to.x + gauss() * 1.5, y: to.y, z: to.z + gauss() * 1.5 }, () => { FX.impact(to.x + gauss(), to.z + gauss()); allyHit(t, t.metal ? 2 : 7); }); }); }
+}
+function explodeSoft(x, z, r, dmg, skip) { ENTS.forEach(o => { if (o !== skip && o.alive && o.battleFoe && !o.metal && Math.hypot(o.x - x, o.z - z) < r) allyHit(o, dmg); }); }
+const allyType = (k) => ({
+  hp: 1, r: 3, h: 2.6, score: 0, metal: true,
+  init(e, o) { const D = ALLY[k]; e.kind = k; e.m = D.build(); e.group = e.m.group; e.friendly = true; e.untouchable = true; e.ally = true; e.fhp = e.fmax = D.hp; e.range = D.range; e.speed = D.speed;
+    e.path = o.path; e.pi = 1; e.bIdx = o.bIdx; e.fcd = rand(1, 4); e.heading = o.heading !== undefined ? o.heading : Math.PI; e.group.rotation.y = e.heading; e.height = k.startsWith('humvee') ? 2.2 : 2.8; e.pz0 = e.m.pitch.position.z; },
+  update(e, dt) {
+    if (!e.alive) return; e.fcd -= dt; e.scanT = (e.scanT || 0) - dt;
+    if (e.scanT <= 0) { e.scanT = 0.6; let best = null, bd = e.range; ENTS.forEach(o => { if (!o.alive || !o.battleFoe || o.bIdx !== e.bIdx) return; const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd) { bd = d; best = o; } }); e.tgt = best; }
+    const t = e.tgt && e.tgt.alive ? e.tgt : null;
+    if (t) { faceTowards(e, e.m.yaw, t.x, t.z, 1.1, dt); if (e.fcd <= 0 && Math.abs(angDiff(e.m.yaw.rotation.y + e.group.rotation.y, headingTo(t.x - e.x, t.z - e.z))) < 0.2) allyFire(e, t); }
+    else { e.m.yaw.rotation.y *= Math.max(0, 1 - dt * 0.8); }
+    const hold = t && Math.hypot(t.x - e.x, t.z - e.z) < e.range * 0.8;
+    if (e.path && !hold) { followPath(e, dt, e.speed); if (Math.random() < dt * 3) FX.spawn('smoke', { x: e.x + rand(-1.5, 1.5), y: e.y + 0.3, z: e.z + rand(-1, 1) - fwdZ(e.heading) * 3, vy: rand(0.5, 1.5), life: 1.6, s0: 0.6, s1: 1.8, color: '#a8966c', a0: 0.4 }); }
+    e.m.pitch.position.z += (e.pz0 - e.m.pitch.position.z) * Math.min(1, dt * 3); // gun recoil returns
+  },
+  die(e) {},
+});
+['abrams', 'bradley', 'humvee', 'humveetow'].forEach(k => ETYPES[k] = allyType(k));
+function allyDamage(a, dmg) {
+  if (!a.alive || a.dead) return; a.fhp -= dmg; if (a.fhp > 0) return;
+  a.alive = false; a.dead = true; FX.explosion(a.x, a.y + 1.5, a.z, a.kind === 'abrams' ? 3.4 : 2.6); FX.debris(a.x, a.y + 1.5, a.z, 8, TAN2, 8); burnModel(a.group); a.m.yaw.rotation.z = 0.25; if (a.kind !== 'abrams') a.m.yaw.position.y += 0.4;
+  FX.emitter(() => new THREE.Vector3(a.x, a.y + 2, a.z), 6, 1, true); AudioSys.boom(2.5, AudioSys.vol(Math.hypot(P.x - a.x, P.z - a.z)));
+  if (Math.random() < 0.6) radio(pick(BATTLE_CALL), pick([`${ALLY[a.kind].name} hit! We lost a ${ALLY[a.kind].name}!`, `${ALLY[a.kind].name} down — crew is bailing out!`, `Damn it, they got the ${ALLY[a.kind].name}!`]), 3);
+}
+const BATTLE_CALL = ['WARHORSE 6', 'IRON 2-6', 'DEMON 3', 'BLACKJACK 1'];
+
+/* ---------------- the battles ---------------- */
+// [ally start x, z, enemy line x, z, waves] — allies advance north, the Iraqi line digs in ahead of them
+const BATTLES = {
+  g1: [[180, 560, 175, 380, 2]],
+  g2: [[-175, 600, -170, 400, 2], [195, 330, 200, 140, 2]],
+  g3: [[-175, 360, -165, 140, 3], [180, 300, 185, 60, 2]],
+  g4: [[-110, 560, -115, 370, 2], [195, 230, 190, 30, 2]],
+  g5: [[175, 560, 170, 360, 2], [-180, 420, -175, 240, 2]],
+  g6: [[-170, 520, -165, 300, 3], [185, 500, 180, 270, 3]],
+  g7: [[-160, 480, -160, 270, 3], [215, 440, 210, 260, 2]],
+};
+const BAT = { list: [], ambT: 4 };
+function battleWave(B) {
+  const ex = B.ex, ez = B.ez - B.wave * 140; B.wave++; ZONE = 'battle' + B.i; B.foes = [];
+  const add = (t, x, z, o) => { const e = spawnA(t, ex + x, ez + z, o); e.battleFoe = true; e.bIdx = B.i; e.bf = rand(1, 4); B.foes.push(e); return e; };
+  add('t72', -22, 0, { dug: true, heading: Math.PI }); add('t72', 20, -6, { dug: B.wave > 1, heading: Math.PI }); add('bmp', 2, -14, { heading: Math.PI });
+  if (B.wave % 2) add('dshk', -8, 6); else add('zpu', -8, 4);
+  for (let k = 0; k < 5; k++) add(k === 2 ? 'rpg' : 'nva', rand(-26, 26), rand(4, 12));
+  ZONE = null; B.lineZ = ez;
+}
+function startBattles(mid) {
+  BAT.list = []; clearBShots(); const cfg = BATTLES[mid]; if (!cfg) return;
+  cfg.forEach(([ax, az, ex, ez, waves], i) => {
+    const B = { i, ax, az, ex, ez, wave: 0, waves, allies: [], foes: [], called: false };
+    ZONE = 'ally' + i;
+    [['abrams', -14, 0], ['abrams', 14, 0], ['bradley', -26, 12], ['bradley', 26, 12], ['humvee', -6, 22], ['humveetow', 8, 24]].forEach(([k, ox, oz]) => {
+      const x = ax + ox, z = az + oz; B.allies.push(spawnA(k, x, z, { bIdx: i, path: [[x, z], [x, ez + (k.startsWith('humvee') ? 115 : 75)]], heading: 0 })); });
+    ZONE = null; battleWave(B); BAT.list.push(B);
+  });
+}
+function updateBattles(dt) {
+  if (!BAT.list.length) return; updateBShots(dt);
+  BAT.list.forEach(B => {
+    const al = B.allies.filter(a => a.alive), fo = B.foes.filter(f => f.alive), dP = Math.hypot(P.x - B.ex, P.z - B.lineZ);
+    if (!B.called && dP < 260 && fo.length) { B.called = true; radio(BATTLE_CALL[B.i % 4], pick(['Any aviation on this net, this is ' + BATTLE_CALL[B.i % 4] + ' — we are in heavy contact with Iraqi armour north of us. Could use your guns!', 'Helicopter to our south, ' + BATTLE_CALL[B.i % 4] + ' — dug-in T-72s and infantry ahead. Help us out if you can!']), 6); }
+    // Iraqis fire back at the nearest ally (the T-72s turn their turrets away from you when you are far)
+    fo.forEach(f => { f.bf -= dt; if (f.bf > 0) return; let a = null, bd = f.type === 't72' ? 150 : f.type === 'nva' || f.type === 'rpg' ? 80 : 110; al.forEach(o => { const d = Math.hypot(o.x - f.x, o.z - f.z); if (d < bd) { bd = d; a = o; } }); if (!a) { f.bf = 1; return; }
+      const pd = Math.hypot(P.x - f.x, P.z - f.z), v = AudioSys.vol(pd) * 0.7, to = { x: a.x + gauss() * 1.5, y: a.y + 1.5, z: a.z + gauss() * 1.5 };
+      if (f.type === 't72') { f.bf = rand(5, 8); if (pd > f.range + 20 && f.m) f.m.yaw.rotation.y = headingTo(a.x - f.x, a.z - f.z) - f.group.rotation.y; f.group.updateMatrixWorld(true); const mz = f.m.pitch.localToWorld(new THREE.Vector3(0, 0, -4.7));
+        FX.muzzle(mz.x, mz.y, mz.z, 1.8); AudioSys.enemyGun('cannon', v); const hit = Math.random() < 0.55; shotFx('shell', mz, hit ? to : { x: to.x + rand(-8, 8), y: to.y - 1, z: to.z + rand(-8, 8) }, () => { FX.explosion(to.x, to.y - (hit ? 0 : 1), to.z, hit ? 1.4 : 1.1); if (hit) allyDamage(a, a.kind === 'abrams' ? 45 : 110); }); }
+      else if (f.type === 'bmp') { f.bf = rand(3, 5); if (pd > 110 && f.m) f.m.yaw.rotation.y = headingTo(a.x - f.x, a.z - f.z) - f.group.rotation.y; for (let k = 0; k < 4; k++) later(k * 0.2, () => { if (!f.alive) return; shotFx('etracer', { x: f.x, y: f.y + 2, z: f.z }, { x: to.x + gauss() * 2, y: to.y, z: to.z + gauss() * 2 }, () => { FX.impact(to.x + gauss(), to.z + gauss(), 'metal'); allyDamage(a, 6); }); }); }
+      else if (f.type === 'rpg') { f.bf = rand(7, 11); shotFx('rpg', { x: f.x, y: f.y + 1.5, z: f.z }, to, () => { FX.explosion(to.x, to.y, to.z, 1.2); allyDamage(a, a.kind === 'abrams' ? 10 : 60); }); }
+      else { f.bf = rand(1.5, 3); for (let k = 0; k < 4; k++) later(k * 0.12, () => { if (!f.alive) return; shotFx('etracer', { x: f.x, y: f.y + 1.4, z: f.z }, { x: to.x + gauss() * 2, y: to.y, z: to.z + gauss() * 2 }, () => { FX.impact(to.x + gauss() * 1.5, to.z + gauss() * 1.5, 'metal'); allyDamage(a, f.type === 'nva' ? 1.5 : 4); }); }); }
+    });
+    // line broken: allies roll forward, the next Iraqi line is further north
+    if (!fo.length && !B.next) {
+      if (B.wave < B.waves) { B.next = true; if (dP < 400) radio(BATTLE_CALL[B.i % 4], pick(['Objective clear! Moving up to the next line!', 'Position taken — push, push, push!', 'They\'re falling back! All Warhorse elements, advance!']), 3);
+        later(10, () => { if (!BAT.list.includes(B)) return; B.next = false; battleWave(B); al.forEach(a => { a.path = [[a.x, a.z], [a.x, B.lineZ + (a.kind.startsWith('humvee') ? 115 : 75)]]; a.pi = 1; }); }); }
+      else if (!B.done) { B.done = true; if (dP < 400) radio(BATTLE_CALL[B.i % 4], 'Final objective secured. Thanks for the help, aviators!', 3); al.forEach(a => { a.path = [[a.x, a.z], [a.x, B.lineZ - 60]]; a.pi = 1; }); }
+    }
+  });
+  // the wider war: gun flashes and distant rumble along the horizon
+  BAT.ambT -= dt; if (BAT.ambT <= 0) { BAT.ambT = rand(1.5, 4); const x = rand(-1, 1) < 0 ? rand(-320, -260) : rand(260, 320), z = P.z + rand(-260, 120); FX.flash(x, groundH(x, z) + 2, z, 2.5); FX.explosion(x, groundH(x, z) + 1, z, rand(1.5, 3)); if (Math.random() < 0.5) AudioSys.distant(); }
+}
+
+// hook the battles into the land missions of the Gulf campaign
+Object.keys(BATTLES).forEach(id => { const D = MDEFS[id]; if (!D) return; const u0 = D.update;
+  D.update = dt => { if (!MISSION.battles) { MISSION.battles = true; try { startBattles(id); } catch (err) { console.error('battles', err); } } u0(dt); try { updateBattles(dt); } catch (err) { console.error('battles', err); } }; });
 
 function boot() {
   loadSave(); initCloudSave(); updateMusicButtons(); resize(); FX.init();
